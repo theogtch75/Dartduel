@@ -13,7 +13,7 @@ Appli web pour jouer aux fléchettes 1 contre 1 en ligne (ou en local).
 - Site statique (HTML/JS, aucune compilation). Vidéo/voix/données en WebRTC pair-à-pair via PeerJS
   (serveur de mise en relation public et gratuit 0.peerjs.com, relais TURN PeerJS si besoin).
 - L'ordi qui crée la salle (A) est l'arbitre : il garde la liste des fléchettes et la renvoie à B.
-- `ui.js` : tableau de score, saisie, fin de match. Polices Barlow auto-hébergées (`fonts/`).
+- `ui.js` : tableau de score, saisie, fin de match. Polices Space Grotesk et Chakra Petch auto-hébergées (`fonts/`).
 - `game.js` : moteur de jeu pur, recalculé à partir de la liste des fléchettes (annuler = retirer la dernière).
 - Comptage auto futur : il suffira de produire les mêmes événements, via `window.dartInput(20, 3)` (triple 20).
 

@@ -3,7 +3,7 @@ import { compute, summarize, checkout, dartLabel, CRICKET_NUMS, onDouble } from 
 
 export const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (x, d = 1) => (x || x === 0) && Number.isFinite(x) ? x.toFixed(d).replace('.', ',') : '–';
+const fmt = (x, d = 1) => (x || x === 0) && Number.isFinite(x) ? x.toFixed(d) : '–';
 
 export const icon = {
   back: '<svg viewBox="0 0 24 24" class="ic"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -31,10 +31,10 @@ const QUICK = [26, 41, 45, 60, 81, 85, 100, 140, 180];
 const seg = (name, opts, val) => `<div class="seg" data-name="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 export function setupForm(d = {}) {
   return `<div class="setup">
-    <label class="lbl">Jeu</label>${seg('mode', [['501', '501'], ['301', '301'], ['cricket', 'Cricket']], d.mode || '501')}
-    <label class="lbl">Premier à</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [7, '7']], d.legs || 3)}
-    <label class="lbl">Finir sur un double</label>${seg('dout', [['1', 'Oui'], ['0', 'Non']], '1')}
-    <label class="lbl">Commence</label>${seg('first', [['0', d.p1 || 'Joueur 1'], ['1', d.p2 || 'Joueur 2'], ['r', 'Au hasard']], '0')}
+    <label class="lbl">Game</label>${seg('mode', [['501', '501'], ['301', '301'], ['cricket', 'Cricket']], d.mode || '501')}
+    <label class="lbl">First to</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [7, '7']], d.legs || 3)}
+    <label class="lbl">Double out</label>${seg('dout', [['1', 'On'], ['0', 'Off']], '1')}
+    <label class="lbl">Throws first</label>${seg('first', [['0', d.p1 || 'Player 1'], ['1', d.p2 || 'Player 2'], ['r', 'Random']], '0')}
   </div>`;
 }
 export function wireSegs(root) {
@@ -49,12 +49,12 @@ export const segVal = (root, name) => root.querySelector(`.seg[data-name="${name
 // ---------- Statistiques comparées ----------
 export function statRows(cfg, a, b) {
   const rows = cfg.mode === '501' ? [
-    ['Moyenne', a.avg, b.avg, 2, 1], ['9 premières', a.f9, b.f9, 2, 1],
-    ['Réussite au double', a.coAttempts ? a.coPct : null, b.coAttempts ? b.coPct : null, 1, 1, '%', `${a.coHits}/${a.coAttempts}`, `${b.coHits}/${b.coAttempts}`],
-    ['Meilleur finish', a.bestCheckout, b.bestCheckout, 0, 1], ['Meilleure manche', a.bestLeg || null, b.bestLeg || null, 0, -1, ' fl.'],
-    ['Meilleure volée', a.best, b.best, 0, 1], ['180', a.n180, b.n180, 0, 1], ['140+', a.n140, b.n140, 0, 1], ['100+', a.n100, b.n100, 0, 1], ['60+', a.n60, b.n60, 0, 1],
-    ['Fléchettes', a.darts, b.darts, 0, 0],
-  ] : [['Marques par volée', a.mpr, b.mpr, 2, 1], ['Fléchettes', a.darts, b.darts, 0, 0]];
+    ['Average', a.avg, b.avg, 2, 1], ['First 9', a.f9, b.f9, 2, 1],
+    ['Checkout %', a.coAttempts ? a.coPct : null, b.coAttempts ? b.coPct : null, 1, 1, '%', `${a.coHits}/${a.coAttempts}`, `${b.coHits}/${b.coAttempts}`],
+    ['Best checkout', a.bestCheckout, b.bestCheckout, 0, 1], ['Best leg', a.bestLeg || null, b.bestLeg || null, 0, -1, ' darts'],
+    ['Highest score', a.best, b.best, 0, 1], ['180', a.n180, b.n180, 0, 1], ['140+', a.n140, b.n140, 0, 1], ['100+', a.n100, b.n100, 0, 1], ['60+', a.n60, b.n60, 0, 1],
+    ['Darts thrown', a.darts, b.darts, 0, 0],
+  ] : [['Marks per round', a.mpr, b.mpr, 2, 1], ['Darts thrown', a.darts, b.darts, 0, 0]];
   return rows.map(([label, x, y, dec, dir, unit = '', sx = '', sy = '']) => {
     const better = dir && x !== null && y !== null && x !== y ? ((x > y) === (dir > 0) ? 0 : 1) : -1;
     const v = (n) => n === null || n === undefined ? '–' : fmt(n, dec) + unit;
@@ -76,19 +76,19 @@ export function gameView(opts) {
 
   function submitVisit(st, v) {
     const { cfg } = st;
-    if (!Number.isInteger(v) || v < 0 || v > 180 || IMPOSSIBLE.has(v)) { flash = `${v} est impossible en 3 fléchettes`; typed = ''; render(); return; }
+    if (!Number.isInteger(v) || v < 0 || v > 180 || IMPOSSIBLE.has(v)) { flash = `${v} is not possible with 3 darts`; typed = ''; render(); return; }
     const rem = st.leg.remaining[st.current];
     const after = rem - v;
     if (!cfg.doubleOut) { send({ t: 'tot', v, d: after === 0 ? 3 : 3, dd: 0 }); return; }
     const canFinish = rem <= 170 && !!checkout(rem, 3);
     if (after === 0 && canFinish) {
       const ds = [1, 2, 3].filter((k) => checkout(rem, k));
-      const askDd = (d) => d === 1 ? send({ t: 'tot', v, d, dd: 1 }) : (ask = { title: 'Fléchettes tentées au double', opts: Array.from({ length: d }, (_, i) => i + 1), pick: (dd) => send({ t: 'tot', v, d, dd }) }, render());
+      const askDd = (d) => d === 1 ? send({ t: 'tot', v, d, dd: 1 }) : (ask = { title: 'Darts thrown at a double', opts: Array.from({ length: d }, (_, i) => i + 1), pick: (dd) => send({ t: 'tot', v, d, dd }) }, render());
       if (ds.length === 1) askDd(ds[0]);
-      else { ask = { title: 'Finish en combien de fléchettes ?', opts: ds, pick: askDd }; render(); }
+      else { ask = { title: 'Darts used to check out', opts: ds, pick: askDd }; render(); }
       return;
     }
-    if (canFinish && (after <= 50)) { ask = { title: 'Fléchettes tentées au double', opts: [0, 1, 2, 3], pick: (dd) => send({ t: 'tot', v, d: 3, dd }) }; render(); return; }
+    if (canFinish && (after <= 50)) { ask = { title: 'Darts thrown at a double', opts: [0, 1, 2, 3], pick: (dd) => send({ t: 'tot', v, d: 3, dd }) }; render(); return; }
     send({ t: 'tot', v, d: 3, dd: 0 });
   }
 
@@ -119,16 +119,16 @@ export function gameView(opts) {
       if (cfg.mode === '501') {
         const rem = leg.remaining[p];
         main = rem;
-        sub = `<span>Moy. <b>${fmt(s.avg, 1)}</b></span><span>Fl. <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span><span>Dernière <b>${lastTurn ? (lastTurn.bust ? 'Bust' : lastTurn.score) : '–'}</b></span>`;
+        sub = `<span>Avg <b>${fmt(s.avg, 1)}</b></span><span>Darts <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span><span>Last <b>${lastTurn ? (lastTurn.bust ? 'Bust' : lastTurn.score) : '–'}</b></span>`;
         const co = active && cfg.doubleOut ? checkout(rem, 3 - leg.turn.length) : (active && !cfg.doubleOut ? null : null);
         extra = `<div class="route">${co ? co.map((d) => `<span>${dartLabel(d)}</span>`).join('') : ''}</div>`;
       } else {
         main = leg.points[p];
-        sub = `<span>MPR <b>${fmt(s.mpr, 2)}</b></span><span>Fl. <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span>`;
+        sub = `<span>MPR <b>${fmt(s.mpr, 2)}</b></span><span>Darts <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span>`;
       }
       const turn = active && leg.turn.length ? `<div class="turn">${[0, 1, 2].map((i) => `<span class="${leg.turn[i] ? 'f' : ''}">${leg.turn[i] ? dartLabel(leg.turn[i]) : ''}</span>`).join('')}</div>` : '<div class="turn"></div>';
       return `<div class="pl ${active ? 'active' : ''} ${st.winner === p ? 'won' : ''}">
-        <div class="pl-top"><span class="pl-name">${esc(cfg.names[p])}</span><span class="pips" title="Manches gagnées">${pips}</span></div>
+        <div class="pl-top"><span class="pl-name">${esc(cfg.names[p])}</span><span class="pips" title="Legs won">${pips}</span></div>
         <div class="pl-score">${main}</div>
         <div class="pl-sub">${sub}</div>
         ${turn}${extra}
@@ -158,36 +158,36 @@ export function gameView(opts) {
       const a = rows[0][i], b = rows[1][i];
       html += `<tr><td>${a ? a.s : ''}</td><td class="r">${a ? a.r : ''}</td><th>${(i + 1) * 3}</th><td class="r">${b ? b.r : ''}</td><td>${b ? b.s : ''}</td></tr>`;
     }
-    return `<table class="sheet"><thead><tr><th class="l" colspan="2">${esc(cfg.names[0])}</th><th>Fl.</th><th class="r2" colspan="2">${esc(cfg.names[1])}</th></tr></thead><tbody>${html}</tbody></table>`;
+    return `<table class="sheet"><thead><tr><th class="l" colspan="2">${esc(cfg.names[0])}</th><th>Darts</th><th class="r2" colspan="2">${esc(cfg.names[1])}</th></tr></thead><tbody>${html}</tbody></table>`;
   }
 
   function inputArea(st) {
     const { cfg, leg } = st;
     const can = opts.canInput();
     const dis = can ? '' : 'disabled';
-    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}Annuler</button>`;
+    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}Undo</button>`;
     if (ask) {
       return `<div class="ask"><div class="ask-t">${ask.title}</div><div class="ask-o">${ask.opts.map((o) => `<button data-ask="${o}">${o}</button>`).join('')}</div><button class="ghost" id="askcancel">Retour</button></div>`;
     }
-    const switcher = cfg.mode === '501' ? `<div class="seg small icons" id="modesw"><button data-v="visit" class="${mode === 'visit' ? 'on' : ''}" title="Score de la volée" aria-label="Score de la volée">${icon.keypad}</button><button data-v="dart" class="${mode === 'dart' ? 'on' : ''}" title="Fléchette par fléchette" aria-label="Fléchette par fléchette">${icon.darts}</button></div>` : '';
+    const switcher = cfg.mode === '501' ? `<div class="seg small icons" id="modesw"><button data-v="visit" class="${mode === 'visit' ? 'on' : ''}" title="Enter visit total" aria-label="Enter visit total">${icon.keypad}</button><button data-v="dart" class="${mode === 'dart' ? 'on' : ''}" title="Enter each dart" aria-label="Enter each dart">${icon.darts}</button></div>` : '';
     if (cfg.mode === '501' && mode === 'visit') {
       return `${switcher}
         <div class="entry"><span class="entry-v ${typed ? '' : 'ph'}">${typed || 'Score'}</span><span class="entry-msg">${esc(flash)}</span></div>
         <div class="quick">${QUICK.map((q) => `<button data-q="${q}" ${dis}>${q}</button>`).join('')}</div>
         <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<button data-k="${k}" ${dis}>${k}</button>`).join('')}<button data-k="del" ${dis}>${icon.del}</button><button data-k="0" ${dis}>0</button><button data-k="ok" class="ok" ${dis || (typed ? '' : 'disabled')}>OK</button></div>
-        <div class="row-actions">${undoBtn}<span class="hint">Clavier : chiffres puis Entrée</span></div>`;
+        <div class="row-actions">${undoBtn}<span class="hint">Keyboard: type the score, then Enter</span></div>`;
     }
     const nums = cfg.mode === '501' ? Array.from({ length: 20 }, (_, i) => i + 1) : [20, 19, 18, 17, 16, 15];
     return `${switcher}
-      <div class="mult">${[1, 2, 3].map((m) => `<button data-m="${m}" class="${mult === m ? 'on' : ''} m${m}" ${dis}>${['Simple', 'Double', 'Triple'][m - 1]}</button>`).join('')}</div>
-      <div class="pad ${cfg.mode === 'cricket' ? 'cr' : ''}">${nums.map((n) => `<button data-s="${n}" ${dis}>${n}</button>`).join('')}<button data-s="25" ${dis || (mult === 3 ? 'disabled' : '')}>${mult === 2 ? 'Bull' : '25'}</button><button data-s="0" class="miss" ${dis}>Raté</button></div>
-      <div class="row-actions">${undoBtn}<button class="ghost" id="next" ${!can || !leg.turn.length ? 'disabled' : ''}>Valider la volée</button></div>`;
+      <div class="mult">${[1, 2, 3].map((m) => `<button data-m="${m}" class="${mult === m ? 'on' : ''} m${m}" ${dis}>${['Single', 'Double', 'Treble'][m - 1]}</button>`).join('')}</div>
+      <div class="pad ${cfg.mode === 'cricket' ? 'cr' : ''}">${nums.map((n) => `<button data-s="${n}" ${dis}>${n}</button>`).join('')}<button data-s="25" ${dis || (mult === 3 ? 'disabled' : '')}>${mult === 2 ? 'Bull' : '25'}</button><button data-s="0" class="miss" ${dis}>Miss</button></div>
+      <div class="row-actions">${undoBtn}<button class="ghost" id="next" ${!can || !leg.turn.length ? 'disabled' : ''}>End visit</button></div>`;
   }
 
   // Stats du match en direct (repliables)
   function liveStats(st) {
     const open = localStorage.getItem('dd.live') !== '0';
-    return `<details class="live" id="live" ${open ? 'open' : ''}><summary><span>${esc(st.cfg.names[0])}</span><b>Stats du match</b><span>${esc(st.cfg.names[1])}</span></summary>
+    return `<details class="live" id="live" ${open ? 'open' : ''}><summary><span>${esc(st.cfg.names[0])}</span><b>Match stats</b><span>${esc(st.cfg.names[1])}</span></summary>
       <table class="cmp">${statRows(st.cfg, summarize(st, 0), summarize(st, 1))}</table></details>`;
   }
 
@@ -196,20 +196,20 @@ export function gameView(opts) {
     const w = st.winner;
     const a = summarize(st, 0), b = summarize(st, 1);
     return `<div class="end">
-      <div class="end-head"><span class="lbl">Match terminé</span><div class="end-title">${esc(cfg.names[w])} gagne</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>
+      <div class="end-head"><span class="lbl">Game shot and the match</span><div class="end-title">${esc(cfg.names[w])} wins</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>
       <table class="cmp">${statRows(cfg, a, b)}</table>
-      <div class="row-actions">${opts.onRematch ? '<button class="primary" id="rematch">Revanche</button>' : '<span class="hint">L’hôte peut lancer la revanche</span>'}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}Annuler la dernière saisie</button></div>
+      <div class="row-actions">${opts.onRematch ? '<button class="primary" id="rematch">Rematch</button>' : '<span class="hint">The host can start a rematch</span>'}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}Undo last entry</button></div>
     </div>`;
   }
 
   function render() {
     const { cfg, events } = opts.getState();
-    if (!cfg) { root.innerHTML = '<div class="empty">En attente du lancement du match…</div>'; return; }
+    if (!cfg) { root.innerHTML = '<div class="empty">Waiting for the host to start the match…</div>'; return; }
     const st = compute(cfg, events);
     lastSt = st;
     if (st.winner !== null) opts.onSaveMatch?.(st);
     opts.onState?.(st);
-    const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · double out' : '')}</span><span>Premier à ${cfg.legsToWin}</span><span>Manche ${st.legs.length}</span></div>`;
+    const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · double out' : '')}</span><span>First to ${cfg.legsToWin}</span><span>Leg ${st.legs.length}</span></div>`;
     root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
       ${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>${liveStats(st)}${sheet(st)}`}`;
     wire(st);

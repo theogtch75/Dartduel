@@ -10,7 +10,7 @@
 
 export const CRICKET_NUMS = [20, 19, 18, 17, 16, 15, 25];
 
-export function newConfig({ mode = '501', names = ['Joueur 1', 'Joueur 2'], legsToWin = 3, startScore = 501, doubleOut = true, firstPlayer = 0 } = {}) {
+export function newConfig({ mode = '501', names = ['Player 1', 'Player 2'], legsToWin = 3, startScore = 501, doubleOut = true, firstPlayer = 0 } = {}) {
   return { id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), mode, names, legsToWin, startScore, doubleOut, firstPlayer, createdAt: Date.now() };
 }
 
@@ -201,7 +201,7 @@ export function checkout(rem, dartsLeft = 3) {
 
 // ---------- Validation de tout ce qui arrive du réseau ----------
 export const MAX_EVENTS = 3000;
-export function cleanName(n, fallback = 'Joueur') {
+export function cleanName(n, fallback = 'Player') {
   const s = typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 20) : '';
   return s || fallback;
 }
@@ -234,7 +234,7 @@ export function cleanConfig(c) {
     legsToWin: Number.isInteger(legs) && legs >= 1 && legs <= 7 ? legs : 3,
     doubleOut: c.doubleOut !== false,
     firstPlayer: c.firstPlayer === 1 ? 1 : 0,
-    names: [cleanName(c.names?.[0], 'Joueur 1'), cleanName(c.names?.[1], 'Joueur 2')],
+    names: [cleanName(c.names?.[0], 'Player 1'), cleanName(c.names?.[1], 'Player 2')],
     createdAt: Number(c.createdAt) || Date.now(),
   };
 }
