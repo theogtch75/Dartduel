@@ -1,0 +1,20 @@
+rules_version = '2';
+// DartDuel: each signed-in player can only read and write their own matches.
+// Everything else is refused (no rule = no access).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/matches/{matchId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com';
+      }
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && matchId.matches('^[a-z0-9]{1,40}$')
+        && request.resource.data.keys().hasOnly(['j', 'date'])
+        && request.resource.data.j is string
+        && request.resource.data.j.size() < 20000
+        && request.resource.data.date is int;
+    }
+  }
+}

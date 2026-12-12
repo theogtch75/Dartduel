@@ -1,0 +1,9 @@
+// Firebase project used for Google sign-in and stats sync.
+// These values are public by design (they identify the project, they grant nothing on their own):
+// what protects the data is Firestore's security rules (firestore.rules) and Google sign-in.
+// Leave them empty and the app works exactly as before, with stats on this device only.
+export const CLOUD = {
+  apiKey: '',      // Firebase console > Project settings > General > Web API key
+  projectId: '',   // e.g. dartduel-1234
+  clientId: '',    // Google OAuth "Web client" ID (….apps.googleusercontent.com)
+};

@@ -2,6 +2,7 @@ import { newConfig, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, 
 import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
 import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
 import { t, lang, setLang, locale } from './i18n.js';
+import * as cloud from './cloud.js';
 
 const $app = document.getElementById('app');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
@@ -37,8 +38,31 @@ function qrImg(text) {
 function saveMatch(st, online) {
   const all = store.matches;
   if (all.some((m) => m.id === st.cfg.id)) return;
-  all.push({ id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, start: st.cfg.startScore, online, names: st.cfg.names, legsWon: st.legsWon, winner: st.winner, stats: st.cfg.names.map((_, i) => summarize(st, i)) });
+  const m = { id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, start: st.cfg.startScore, online, names: st.cfg.names, legsWon: st.legsWon, winner: st.winner, stats: st.cfg.names.map((_, i) => summarize(st, i)) };
+  all.push(m);
   store.matches = all;
+  // Signed in: copy to the account. Offline or failing: it stays queued and goes up at the next sync.
+  cloud.pushMatch(m).catch(() => {});
+}
+
+// ---------- Compte Google (facultatif) ----------
+// Merges the account's matches into this device's list; calls back only if something changed.
+let syncing = null;
+function syncStats(onChange) {
+  if (!cloud.account()) return Promise.resolve();
+  syncing ||= cloud.sync(store.matches).then((list) => {
+    const before = JSON.stringify(store.matches);
+    store.matches = list;
+    if (JSON.stringify(list) !== before) onChange?.();
+  }).catch((e) => { if (e.message === 'signed-out') onChange?.(); }).finally(() => { syncing = null; });
+  return syncing;
+}
+function accountBox() {
+  if (!cloud.cloudEnabled) return '';
+  const a = cloud.account();
+  return `<section class="m-acct"><h2 class="m-h2">${t('Account')}</h2>${a
+    ? `<div class="m-row"><span class="who" title="${esc(a.email)}">${esc(a.email || a.name)}</span><button class="ghost" id="signout">${t('Sign out')}</button></div>`
+    : `<button class="ghost g-in" id="signin">${icon.google}${t('Sign in with Google')}</button>`}</section>`;
 }
 
 function aggregate(name) {
@@ -97,7 +121,7 @@ function statsPage(selected) {
   </div>`);
   el.querySelector('#back').onclick = home;
   const body = el.querySelector('#body');
-  if (!me) { body.innerHTML = `<div class="empty">${t('No matches yet.')}</div>`; $app.append(el); return; }
+  if (!me) { body.innerHTML = `<div class="empty">${t('No matches yet.')}</div>`; $app.append(el); syncStats(() => { if (el.isConnected) statsPage(); }); return; }
   const a = aggregate(me);
   const x = a.x01;
   const tile = (label, value, note = '') => `<div class="tile"><span class="lbl">${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
@@ -123,12 +147,18 @@ function statsPage(selected) {
     ${opponents(me)}
     <h3 class="sec">${t('Recent matches')}</h3>
     <table class="hist">${hist}</table>
-    <p class="note">${t('Saved on this device only.')}</p>
+    <p class="note">${cloud.account() ? t('Synced with your Google account.') : t('Saved on this device only.')}</p>
     <button class="ghost danger" id="clear">${t('Clear history')}</button>`;
   body.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => statsPage(b.dataset.n));
   body.querySelectorAll('[data-o]').forEach((r) => r.onclick = () => statsPage(r.dataset.o));
-  body.querySelector('#clear').onclick = () => { if (confirm(t('Delete all stats on this device?'))) { store.matches = []; statsPage(); } };
+  body.querySelector('#clear').onclick = async () => {
+    const signed = !!cloud.account();
+    if (!confirm(signed ? t('Delete all stats, on every device signed in to this account?') : t('Delete all stats on this device?'))) return;
+    if (signed) { try { await cloud.deleteAll(); } catch { alert(t('Could not reach the server. Nothing was deleted.')); return; } }
+    store.matches = []; statsPage();
+  };
   $app.append(el);
+  syncStats(() => { if (el.isConnected) statsPage(me); });
 }
 
 // Point d'entrée pour un futur comptage automatique : window.dartInput(20, 3) = triple 20.
@@ -482,6 +512,7 @@ function home() {
     </div>
     <div class="m-second">
       <section><h2 class="m-h2">${t('Stats')}</h2><button class="ghost m-stats" id="stats">${statsLine()}</button></section>
+      ${accountBox()}
     </div>
   </div></div>`);
   el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').focus({ preventScroll: true }); };
@@ -504,6 +535,10 @@ function home() {
   el.querySelector('#local').onclick = () => { saveName(); localGame(); };
   el.querySelector('#resume')?.addEventListener('click', () => { try { playLocal(JSON.parse(localStorage.getItem('dd.local'))); } catch { localGame(); } });
   el.querySelector('#stats').onclick = () => statsPage();
+  el.querySelector('#signin')?.addEventListener('click', () => { saveName(); cloud.signIn(); });
+  el.querySelector('#signout')?.addEventListener('click', () => { cloud.signOut(); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); });
+  if (authMsg) { perr.textContent = authMsg; authMsg = ''; requestAnimationFrame(() => el.querySelector('#menu').scrollIntoView()); }
+  syncStats(() => { const b = el.querySelector('#stats'); if (b?.isConnected) b.innerHTML = statsLine(); });
   el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; saveName(); setLang(b.dataset.l); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); };
   $app.append(el);
   if (pendingJoin) el.querySelector('#menu').scrollIntoView();
@@ -525,9 +560,25 @@ function passwordPage(link, slot) {
 }
 
 // ---------- Routage ----------
+// Back from Google sign-in: the token leaves the address bar at once, then the session is opened.
+let authMsg = '';
+async function finishSignIn(p) {
+  try {
+    await cloud.completeSignIn(p);
+    const a = cloud.account();
+    if (!store.name && a?.name) store.name = a.name;
+    cloud.markPending(store.matches.map((m) => m.id)); // this device's matches go up to the account
+    await syncStats();
+  } catch (e) {
+    authMsg = e.message === 'cancelled' ? '' : t('Sign-in failed. Try again.');
+  }
+  home();
+  requestAnimationFrame(() => document.getElementById('menu')?.scrollIntoView());
+}
 const room = params.get('r');
 const slot = params.get('s');
 if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = `<div class="page narrow"><div class="empty">${t('This site must be opened over HTTPS.')}</div></div>`;
+else if (cloud.isAuthReturn(params)) { history.replaceState(null, '', baseUrl); finishSignIn(params); }
 else if (validKey(params.get('k')) && (slot === 'A' || slot === 'B') && params.get('cam') === '1') cameraMode(params.get('k'), slot);
 else if (validSecret(room) && (slot === 'A' || slot === 'B')) {
   const key = sessionStorage.getItem('dd.key.' + room);
