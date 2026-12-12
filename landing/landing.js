@@ -82,13 +82,14 @@ export function mountLanding(root) {
   } });
   // Scroll scrubs this: from the back (DartDuel mark) a half turn to the face, then the board backs away
   // into the distance and fades out, and the logo rises in from the bottom of the screen.
-  tl.to(st, { spin: Math.PI * 2, duration: 2.0, ease: 'power2.inOut' }, 0.1)
-    .to(st, { cx: 0, cy: 0.3, duration: 2.0, ease: 'power2.inOut' }, 0.1)
-    .to(st, { cz: 60, duration: 1.8, ease: 'power2.in' }, 2.2)
-    .to(st, { fade: 0, duration: 0.8, ease: 'power1.in' }, 3.1)
-    .to(st, { logo: 1, duration: 1.1, ease: 'power3.out' }, 3.3)
-    // Last screen of the track: the menu scrolls up over the stage while the logo moves to the top.
-    .to(st, { up: 1, duration: 1.7, ease: 'power1.inOut' }, 4.3);
+  // Steps overlap so the motion never stops: the board starts turning on the first scroll, starts backing away
+  // before the turn is over, and the logo starts rising to the menu before it has settled.
+  tl.to(st, { spin: Math.PI * 2, duration: 2.2, ease: 'none' }, 0)
+    .to(st, { cx: 0, cy: 0.3, duration: 2.2, ease: 'sine.out' }, 0)
+    .to(st, { cz: 60, duration: 2.1, ease: 'power2.in' }, 1.5)
+    .to(st, { fade: 0, duration: 0.9, ease: 'none' }, 2.9)
+    .to(st, { logo: 1, duration: 1.3, ease: 'power1.out' }, 3.0)
+    .to(st, { up: 1, duration: 2.2, ease: 'power1.inOut' }, 3.8);
 
   const ro = new ResizeObserver(() => { s.resize(); room(); if (!done) draw(); else place(); });
   ro.observe(canvas);
@@ -108,7 +109,7 @@ export function mountLanding(root) {
     lenis.on('scroll', ScrollTrigger.update);
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
-    trig = ScrollTrigger.create({ trigger: q('.ld-track'), start: 'top top', end: 'bottom bottom', scrub: 0.4, animation: tl });
+    trig = ScrollTrigger.create({ trigger: q('.ld-track'), start: 'top top', end: 'bottom bottom', scrub: 0.6, animation: tl });
   }
 
   // Skip link: straight to the menu, and finish the intro.

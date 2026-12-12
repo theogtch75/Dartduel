@@ -579,3 +579,27 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .three { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .setup [hidden] { display: none; }
 .board.n1 { grid-template-columns: 1fr; }
+
+/* Motion: smooth, quiet feedback everywhere (disabled for reduced motion). */
+:root { --ease: cubic-bezier(.22, .61, .36, 1); }
+button { transition: background-color .22s var(--ease), border-color .22s var(--ease), color .22s var(--ease), transform .18s var(--ease), box-shadow .22s var(--ease), opacity .22s var(--ease); will-change: transform; }
+button:hover:not(:disabled) { background-color: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .28); }
+button.primary:hover:not(:disabled) { background-color: #e2453a; border-color: #e2453a; box-shadow: 0 6px 22px -8px rgba(226, 69, 58, .7); transform: translateY(-1px); }
+button:active:not(:disabled), button.primary:active:not(:disabled) { transform: translateY(0) scale(.97); transition-duration: .08s; }
+button:focus-visible, input:focus-visible { outline: 2px solid rgba(255, 255, 255, .55); outline-offset: 2px; }
+.seg button.on { transition: background-color .25s var(--ease), color .25s var(--ease); }
+input { transition: border-color .2s var(--ease), background-color .2s var(--ease); }
+input:focus { border-color: rgba(255, 255, 255, .4); }
+/* Pages fade and rise in when they change. */
+#app > * { animation: page-in .45s var(--ease) backwards; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
+#app > .homewrap { animation: none; }
+/* Score changes and new darts settle in softly. */
+.pl { transition: opacity .3s var(--ease), background .3s var(--ease); }
+.turn span.f { animation: pop .25s var(--ease) both; }
+@keyframes pop { from { transform: scale(.85); opacity: 0; } }
+details > *:not(summary) { animation: page-in .3s var(--ease) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  button, input, .pl { transition: none; }
+  #app > *, .turn span.f, details > *:not(summary) { animation: none; }
+}
