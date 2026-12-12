@@ -32,6 +32,11 @@ function buildBoard(lite, aniso) {
   side.rotation.x = Math.PI / 2;
   side.castShadow = !lite;
   g.add(side);
+  // Back of the board (seen when it spins): plain black backing.
+  const back = new THREE.Mesh(new THREE.CircleGeometry(BOARD.edge, lite ? 96 : 192), new THREE.MeshPhysicalMaterial({ color: 0x0d0c0b, roughness: 0.7 }));
+  back.rotation.y = Math.PI;
+  back.position.z = -FACE_Z;
+  g.add(back);
 
   // Spider: round steel wires, rings + 20 radials, merged into one mesh.
   const wire = 0.0055, parts = [];
@@ -111,7 +116,7 @@ function buildDart(lite, aniso) {
 }
 
 export function createScene(canvas, { lite = false } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance', alpha: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance', alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -191,5 +196,5 @@ export function createScene(canvas, { lite = false } = {}) {
     renderer.forceContextLoss();
   };
 
-  return { renderer, scene, camera, board, dart, spot, envRT, setRoom, resize, render, dispose };
+  return { renderer, scene, camera, board, dart, wall, spot, envRT, setRoom, resize, render, dispose };
 }

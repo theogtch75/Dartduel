@@ -26,6 +26,23 @@ function studio() {
   return { sc, dispose: () => disposables.forEach((d) => d.dispose()) };
 }
 
+// Static picture of the logo with a transparent background, rendered once with a throwaway renderer.
+export function logoImage(widthPx, { lite = false } = {}) {
+  const canvas = document.createElement('canvas');
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
+  r.setClearColor(0x000000, 0);
+  const logo = createLogo(r, { lite });
+  const w = Math.round(widthPx), h = Math.round(widthPx / logo.aspect);
+  r.setPixelRatio(1); r.setSize(w, h, false);
+  r.setScissorTest(true);
+  r.clear();
+  logo.render(new THREE.Vector4(0, 0, w, h), 1);
+  const url = canvas.toDataURL('image/png');
+  logo.dispose(); r.dispose(); r.forceContextLoss();
+  return { url, aspect: logo.aspect };
+}
+
 export function createLogo(renderer, { lite = false } = {}) {
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
