@@ -487,3 +487,12 @@ img.ld-logo { display: block; width: clamp(300px, 46vw, 760px); height: auto; ma
 .ld-l1 { transform-origin: left top; }
 /* Keep the red half of the logo readable on the red background. */
 img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 18px rgba(0, 0, 0, .35)); }
+/* Online and Local: two sections of the same shape, side by side (stacked on phones). */
+.home#menu { max-width: 1040px; }
+.m-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 72px; align-items: stretch; }
+.m-mode { display: flex; flex-direction: column; padding-top: 22px; border-top: 1px solid var(--line); }
+.m-mode .m-actions { margin-top: auto; padding-top: 18px; }
+.m-local .m-actions { margin-top: auto; }
+.m-mode .m-h1 { margin-bottom: 14px; }
+.m-online .err:empty { display: none; }
+@media (max-width: 760px) { .m-modes { grid-template-columns: 1fr; } .m-local .m-actions { padding-top: 4px; } }
