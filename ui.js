@@ -189,9 +189,9 @@ export function gameView(opts) {
   }
 
   // Stats du match en direct (repliables)
-  function liveStats(st) {
+  function liveStats(st, forceOpen) {
     if (st.cfg.names.length !== 2) return '';
-    const open = localStorage.getItem('dd.live') !== '0';
+    const open = forceOpen || localStorage.getItem('dd.live') !== '0';
     return `<details class="live" id="live" ${open ? 'open' : ''}><summary><span>${esc(st.cfg.names[0])}</span><b>${t('Match stats')}</b><span>${esc(st.cfg.names[1])}</span></summary>
       <table class="cmp">${statRows(st.cfg, summarize(st, 0), summarize(st, 1))}</table></details>`;
   }
@@ -224,8 +224,15 @@ export function gameView(opts) {
     if (st.winner !== null) opts.onSaveMatch?.(st);
     opts.onState?.(st);
     const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · ' + t('double out') : '')}</span><span>${t('First to {n}', { n: cfg.legsToWin })}</span><span>${t('Leg {n}', { n: st.legs.length })}</span></div>`;
-    root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
+    if (opts.statsEl) {
+      // Split layout (local game): stats and match sheet on the left, score and input on the right.
+      root.innerHTML = `${head}${board(st)}${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>`}`;
+      opts.statsEl.innerHTML = `${cfg.mode === 'cricket' ? cricketTable(st) : ''}${st.winner !== null ? '' : liveStats(st, true)}${st.winner !== null ? '' : sheet(st)}`;
+      opts.statsEl.querySelector('#live')?.addEventListener('toggle', (e) => localStorage.setItem('dd.live', e.target.open ? '1' : '0'));
+    } else {
+      root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
       ${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>${liveStats(st)}${sheet(st)}`}`;
+    }
     wire(st);
   }
 

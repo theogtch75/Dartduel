@@ -6,7 +6,16 @@ import { t, lang, setLang, locale } from './i18n.js';
 const $app = document.getElementById('app');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
 (() => { const bg = document.createElement('div'); bg.className = 'bg'; document.body.prepend(bg); })();
-const setBg = (mode) => { document.body.classList.toggle('nobg', mode === false); document.body.classList.toggle('calm', mode === 'calm'); };
+// Loading screen (in index.html): hidden once the 3D intro has drawn, or right away on any other page.
+function hideBoot() {
+  const b = document.getElementById('boot');
+  if (!b || b.classList.contains('out')) return;
+  b.classList.add('out');
+  setTimeout(() => b.remove(), 600);
+}
+setTimeout(hideBoot, 8000); // never stay stuck on it
+addEventListener('dd-ready', hideBoot);
+const setBg = (mode, keepBoot) => { if (!keepBoot) hideBoot(); document.body.classList.toggle('nobg', mode === false); document.body.classList.toggle('calm', mode === 'calm'); };
 // Le secret de la salle est toujours après le # : il n'est jamais envoyé au serveur web.
 const params = new URLSearchParams(location.hash.slice(1));
 const isLocalDev = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -171,10 +180,12 @@ function playLocal(state) {
   setBg('calm');
   state.cfg = cleanConfig(state.cfg); state.events = cleanEvents(state.events);
   $app.innerHTML = '';
-  const page = h(`<div class="page game"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></div>`);
+  // Same layout as the online screen: match stats on the left, score and input in the side column.
+  const page = h(`<div class="online localg"><section class="lstats"></section><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></aside></div>`);
   const persist = () => localStorage.setItem('dd.local', JSON.stringify(state));
   const push = (ev) => { state.events.push(ev); persist(); gv.render(); };
   const gv = gameView({
+    statsEl: page.querySelector('.lstats'),
     getState: () => state,
     onEvent: push,
     onUndo: () => { state.events.pop(); persist(); gv.render(); },
@@ -183,7 +194,7 @@ function playLocal(state) {
     onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: (c.firstPlayer + 1) % c.names.length }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
   });
   currentDartSink = push;
-  page.append(gv.el);
+  page.querySelector('.side').append(gv.el);
   page.querySelector('#back').onclick = home;
   $app.append(page);
 }
@@ -432,7 +443,7 @@ function home() {
   history.replaceState(null, '', baseUrl + (pendingJoin ? '#join=' + pendingJoin : ''));
   $app.innerHTML = '';
   const hasLocal = !!localStorage.getItem('dd.local');
-  setBg(true);
+  setBg(true, true);
   const el = h(`<div class="homewrap">
   <a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
   <section class="landing" id="landing">
@@ -462,7 +473,7 @@ function home() {
   </div></div>`);
   el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').focus({ preventScroll: true }); };
   // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
-  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); } }).catch(() => {});
+  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
   const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = t('Password: 8 characters minimum.'); el.querySelector('#pwd').focus(); return null; } return p; };

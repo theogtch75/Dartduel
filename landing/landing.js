@@ -95,6 +95,7 @@ export function mountLanding(root) {
   s.resize();
   draw();
   canvas.classList.add('ld-ready');
+  requestAnimationFrame(() => dispatchEvent(new Event('dd-ready'))); // drop the loading screen
   setTimeout(makeLogo, 60);
   let lenis = null, trig = null;
   const tick = (time) => lenis?.raf(time * 1000);
