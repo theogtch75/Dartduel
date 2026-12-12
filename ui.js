@@ -34,11 +34,14 @@ export function setupForm(d = {}) {
   return `<div class="setup">
     <label class="lbl">${t('Game')}</label>${seg('mode', [['501', '501'], ['301', '301'], ['cricket', 'Cricket']], d.mode || '501')}
     <label class="lbl">${t('First to')}</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [7, '7']], d.legs || 3)}
-    <label class="lbl">${t('Double out')}</label>${seg('dout', [['1', t('On')], ['0', t('Off')]], '1')}
+    <label class="lbl dout">${t('Double out')}</label>${seg('dout', [['1', t('On')], ['0', t('Off')]], '1').replace('class="seg"', 'class="seg dout"')}
     <label class="lbl">${t('Throws first')}</label>${seg('first', [['0', esc(d.p1 || t('Player 1'))], ['1', esc(d.p2 || t('Player 2'))], ...(d.three ? [['2', esc(t('Player 3'))]] : []), ['r', t('Random')]], '0')}
   </div>`;
 }
 export function wireSegs(root) {
+  // Cricket has no double out: hide that setting while Cricket is selected.
+  const syncMode = () => { const cr = segVal(root, 'mode') === 'cricket'; root.querySelectorAll('.dout').forEach((e) => { e.hidden = cr; }); };
+  root.querySelector('.seg[data-name="mode"]')?.addEventListener('change', syncMode);
   root.querySelectorAll('.seg').forEach((s) => s.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     s.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
