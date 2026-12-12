@@ -1,9 +1,10 @@
-// Moteur de jeu : 501 et Cricket, match en N manches gagnantes.
+// Moteur de jeu : 501/301 et Cricket, match en N manches gagnantes.
 // Event-sourcing : l'état est entièrement recalculé à partir de la liste d'événements.
 // Événements :
-//   {t:'d', s, m}   une fléchette (s = 0..20 ou 25, m = 1..3). s=0 = raté.
-//   {t:'n'}         fin de volée (complète avec des ratés)
-//   {t:'tot', v}    501 : total de la volée saisi d'un coup (compte 3 fléchettes)
+//   {t:'d', s, m}         une fléchette (s = 0..20 ou 25, m = 1..3). s=0 = ratée.
+//   {t:'n'}               fin de volée (le reste compte comme raté)
+//   {t:'tot', v, d, dd}   501 : total de la volée (v), fléchettes utilisées si finish (d, 1..3),
+//                         fléchettes tentées sur un double (dd, 0..3)
 // Annuler = retirer le dernier événement. Le futur comptage par caméra produira
 // exactement les mêmes événements {t:'d'}.
 
@@ -14,49 +15,59 @@ export function newConfig({ mode = '501', names = ['Joueur 1', 'Joueur 2'], legs
 }
 
 function emptyStats() {
-  return { darts: 0, points: 0, turns: 0, best: 0, n180: 0, n140: 0, n100: 0, coAttempts: 0, coHits: 0, bestCheckout: 0, marks: 0, legsWon: 0 };
+  return {
+    darts: 0, points: 0, turns: 0, best: 0, n180: 0, n140: 0, n100: 0, n60: 0,
+    f9Points: 0, f9Darts: 0, coAttempts: 0, coHits: 0, bestCheckout: 0,
+    marks: 0, legsWon: 0, wonLegDarts: [],
+  };
 }
 
 function newLeg(cfg, starter) {
-  const leg = { starter, current: starter, turn: [], turns: [], winner: null };
+  const leg = { starter, current: starter, turn: [], turns: [], winner: null, darts: [0, 0], visits: [0, 0] };
   if (cfg.mode === '501') leg.remaining = [cfg.startScore, cfg.startScore];
   else { leg.marks = [{}, {}]; leg.points = [0, 0]; for (const n of CRICKET_NUMS) { leg.marks[0][n] = 0; leg.marks[1][n] = 0; } }
   return leg;
 }
 
-const isDoubleOutDart = (d) => d.m === 2 && (d.s >= 1 && d.s <= 20 || d.s === 25);
-const dartValue = (d) => d.s * d.m;
+const isDoubleOutDart = (d) => d.m === 2 && ((d.s >= 1 && d.s <= 20) || d.s === 25);
+export const dartValue = (d) => d.s * d.m;
 // finissable en une fléchette sur un double
-const onDouble = (r) => (r <= 40 && r >= 2 && r % 2 === 0) || r === 50;
+export const onDouble = (r) => (r <= 40 && r >= 2 && r % 2 === 0) || r === 50;
 
 export function compute(cfg, events) {
   const st = { cfg, legsWon: [0, 0], legs: [], stats: [emptyStats(), emptyStats()], winner: null };
   let leg = newLeg(cfg, cfg.firstPlayer);
   st.legs.push(leg);
 
-  const endTurn = (bust = false, total = null) => {
+  // Clôture de la volée du joueur courant
+  const endTurn = ({ bust = false, total = null, nd = null } = {}) => {
     const p = leg.current;
+    const s = st.stats[p];
     const darts = leg.turn;
-    const nd = total !== null ? 3 : Math.max(darts.length, 1);
-    st.stats[p].darts += total !== null ? 3 : darts.length;
-    st.stats[p].turns++;
+    const n = nd ?? darts.length;
+    s.darts += n;
+    s.turns++;
+    leg.darts[p] += n;
     let score = 0;
     if (cfg.mode === '501') {
-      score = bust ? 0 : (total !== null ? total : darts.reduce((a, d) => a + dartValue(d), 0));
-      st.stats[p].points += score;
-      st.stats[p].best = Math.max(st.stats[p].best, score);
-      if (score === 180) st.stats[p].n180++; else if (score >= 140) st.stats[p].n140++; else if (score >= 100) st.stats[p].n100++;
+      score = bust ? 0 : (total ?? darts.reduce((a, d) => a + dartValue(d), 0));
+      s.points += score;
+      if (leg.visits[p] < 3) { s.f9Points += score; s.f9Darts += n; }
+      s.best = Math.max(s.best, score);
+      if (score === 180) s.n180++; else if (score >= 140) s.n140++; else if (score >= 100) s.n100++; else if (score >= 60) s.n60++;
     }
-    leg.turns.push({ player: p, darts: darts.slice(), total, score, bust, nd });
+    leg.visits[p]++;
+    leg.turns.push({ player: p, darts: darts.slice(), total, score, bust, nd: n });
     leg.turn = [];
     if (leg.winner === null) leg.current = 1 - p;
   };
 
-  const winLeg = (p) => {
+  const winLeg = (p, turnOpts) => {
     leg.winner = p;
     st.legsWon[p]++;
     st.stats[p].legsWon++;
-    endTurn();
+    endTurn(turnOpts);
+    st.stats[p].wonLegDarts.push(leg.darts[p]);
     if (st.legsWon[p] >= cfg.legsToWin) { st.winner = p; return; }
     leg = newLeg(cfg, (cfg.firstPlayer + st.legs.length) % 2);
     st.legs.push(leg);
@@ -65,17 +76,25 @@ export function compute(cfg, events) {
   for (const ev of events) {
     if (st.winner !== null) break;
     const p = leg.current;
+    const s = st.stats[p];
     if (ev.t === 'n') { endTurn(); continue; }
-    if (ev.t === 'tot' && cfg.mode === '501') {
-      if (leg.turn.length) continue; // seulement en début de volée
+    if (ev.t === 'tot') {
+      if (cfg.mode !== '501' || leg.turn.length) continue; // seulement en début de volée
       const v = Math.max(0, Math.min(180, ev.v | 0));
       const rem = leg.remaining[p];
-      if (cfg.doubleOut && (onDouble(rem) || v === rem)) st.stats[p].coAttempts++;
       const after = rem - v;
-      if (after < 0 || (cfg.doubleOut && after === 1)) { endTurn(true, v); continue; }
+      const dd = Math.max(0, Math.min(3, ev.dd | 0));
+      if (after === 0 && cfg.doubleOut && !checkout(rem, 3)) { endTurn({ bust: true, total: v, nd: 3 }); continue; }
+      if (after < 0 || (cfg.doubleOut && after === 1)) { if (cfg.doubleOut) s.coAttempts += dd; endTurn({ bust: true, total: v, nd: 3 }); continue; }
       leg.remaining[p] = after;
-      if (after === 0) { st.stats[p].coHits++; st.stats[p].bestCheckout = Math.max(st.stats[p].bestCheckout, v); winLegTotal(p, v); continue; }
-      endTurn(false, v);
+      if (after === 0) {
+        if (cfg.doubleOut) { s.coAttempts += Math.max(1, dd); s.coHits++; }
+        s.bestCheckout = Math.max(s.bestCheckout, v);
+        winLeg(p, { total: v, nd: Math.max(1, Math.min(3, ev.d | 0 || 3)) });
+        continue;
+      }
+      if (cfg.doubleOut) s.coAttempts += dd;
+      endTurn({ total: v, nd: 3 });
       continue;
     }
     if (ev.t !== 'd') continue;
@@ -83,35 +102,31 @@ export function compute(cfg, events) {
     leg.turn.push(d);
     if (cfg.mode === '501') {
       const remBefore = leg.remaining[p];
-      if (!cfg.doubleOut ? false : onDouble(remBefore)) st.stats[p].coAttempts++;
+      if (cfg.doubleOut && onDouble(remBefore)) s.coAttempts++;
       const after = remBefore - dartValue(d);
       const bust = after < 0 || (cfg.doubleOut && after === 1) || (after === 0 && cfg.doubleOut && !isDoubleOutDart(d));
       if (bust) {
-        // on rétablit le score de début de volée
         leg.remaining[p] = remBefore + leg.turn.slice(0, -1).reduce((a, x) => a + dartValue(x), 0);
-        endTurn(true);
+        endTurn({ bust: true });
         continue;
       }
       leg.remaining[p] = after;
       if (after === 0) {
-        st.stats[p].coHits++;
-        const co = leg.turn.reduce((a, x) => a + dartValue(x), 0);
-        st.stats[p].bestCheckout = Math.max(st.stats[p].bestCheckout, co);
+        if (cfg.doubleOut) s.coHits++;
+        s.bestCheckout = Math.max(s.bestCheckout, leg.turn.reduce((a, x) => a + dartValue(x), 0));
         winLeg(p);
         continue;
       }
     } else {
-      // Cricket
       if (CRICKET_NUMS.includes(d.s)) {
         const o = 1 - p;
-        let hits = d.m;
         const mine = leg.marks[p][d.s];
-        const toClose = Math.max(0, 3 - mine);
-        const closing = Math.min(hits, toClose);
+        const closing = Math.min(d.m, Math.max(0, 3 - mine));
         leg.marks[p][d.s] = mine + closing;
-        const extra = hits - closing;
-        if (extra > 0 && leg.marks[o][d.s] < 3) leg.points[p] += extra * d.s;
-        st.stats[p].marks += closing + (leg.marks[o][d.s] < 3 ? extra : 0);
+        const extra = d.m - closing;
+        const scoring = extra > 0 && leg.marks[o][d.s] < 3;
+        if (scoring) leg.points[p] += extra * d.s;
+        s.marks += closing + (scoring ? extra : 0);
         const allClosed = CRICKET_NUMS.every((n) => leg.marks[p][n] >= 3);
         if (allClosed && leg.points[p] >= leg.points[o]) { winLeg(p); continue; }
       }
@@ -119,55 +134,68 @@ export function compute(cfg, events) {
     if (leg.turn.length >= 3) endTurn();
   }
 
-  function winLegTotal(p, v) {
-    // checkout saisi en total : on enregistre la volée puis on gagne la manche
-    leg.winner = p;
-    st.legsWon[p]++;
-    st.stats[p].legsWon++;
-    endTurn(false, v);
-    if (st.legsWon[p] >= cfg.legsToWin) { st.winner = p; return; }
-    leg = newLeg(cfg, (cfg.firstPlayer + st.legs.length) % 2);
-    st.legs.push(leg);
-  }
-
   st.leg = leg;
   st.current = leg.current;
   return st;
 }
 
-// Résumé de stats d'un joueur pour un match (utilisé pour l'historique)
+// Résumé de stats d'un joueur pour un match (utilisé pour l'affichage et l'historique)
 export function summarize(st, p) {
   const s = st.stats[p];
+  const r2 = (x) => Math.round(x * 100) / 100;
   return {
     darts: s.darts,
-    avg: s.darts ? +(s.points / s.darts * 3).toFixed(2) : 0,
-    mpr: s.darts ? +(s.marks / s.darts * 3).toFixed(2) : 0,
-    best: s.best, n180: s.n180, n140: s.n140, n100: s.n100,
+    avg: s.darts ? r2(s.points / s.darts * 3) : 0,
+    f9: s.f9Darts ? r2(s.f9Points / s.f9Darts * 3) : 0,
+    mpr: s.darts ? r2(s.marks / s.darts * 3) : 0,
+    best: s.best, n180: s.n180, n140: s.n140, n100: s.n100, n60: s.n60,
     coAttempts: s.coAttempts, coHits: s.coHits, bestCheckout: s.bestCheckout,
+    coPct: s.coAttempts ? Math.round(s.coHits / s.coAttempts * 1000) / 10 : 0,
+    bestLeg: s.wonLegDarts.length ? Math.min(...s.wonLegDarts) : 0,
+    avgLeg: s.wonLegDarts.length ? r2(s.wonLegDarts.reduce((a, b) => a + b, 0) / s.wonLegDarts.length) : 0,
     points: s.points, marks: s.marks, legsWon: s.legsWon,
+    f9Points: s.f9Points, f9Darts: s.f9Darts, wonLegDarts: s.wonLegDarts.slice(),
   };
 }
 
-// Suggestion de finition (501, double out), jusqu'à 3 fléchettes.
-const ALL = (() => {
-  const a = [];
-  for (let s = 20; s >= 1; s--) a.push({ s, m: 3 });
-  a.push({ s: 25, m: 2 });
-  for (let s = 20; s >= 1; s--) a.push({ s, m: 1 });
-  a.push({ s: 25, m: 1 });
-  for (let s = 20; s >= 1; s--) a.push({ s, m: 2 });
-  return a;
-})();
-const DOUBLES = [20, 16, 18, 10, 8, 12, 14, 6, 4, 2, 19, 17, 15, 13, 11, 9, 7, 5, 3, 1].map((s) => ({ s, m: 2 })).concat([{ s: 25, m: 2 }]);
-export const dartLabel = (d) => d.s === 0 ? 'Raté' : d.s === 25 ? (d.m === 2 ? 'Bull' : '25') : (d.m === 3 ? 'T' : d.m === 2 ? 'D' : '') + d.s;
+// ---------- Propositions de finish (double out) ----------
+const T = (s) => ({ s, m: 3 }), S = (s) => ({ s, m: 1 }), D = (s) => ({ s, m: 2 });
+const BULL = { s: 25, m: 2 }, OUTER = { s: 25, m: 1 };
+export const dartLabel = (d) => d.s === 0 ? '—' : d.s === 25 ? (d.m === 2 ? 'Bull' : '25') : (d.m === 3 ? 'T' : d.m === 2 ? 'D' : '') + d.s;
 
+// Finitions en 2 fléchettes avec une treble, d'après les tables de checkout usuelles.
+const TWO_TREBLE = {
+  61: [15, 8], 62: [10, 16], 63: [13, 12], 64: [16, 8], 65: [19, 4], 66: [10, 18], 67: [17, 8], 68: [20, 4], 69: [19, 6], 70: [18, 8],
+  71: [13, 16], 72: [16, 12], 73: [19, 8], 74: [14, 16], 75: [17, 12], 76: [20, 8], 77: [19, 10], 78: [18, 12], 79: [19, 11], 80: [20, 10],
+  81: [19, 12], 82: [14, 20], 83: [17, 16], 84: [20, 12], 85: [15, 20], 86: [18, 16], 87: [17, 18], 88: [20, 14], 89: [19, 16], 90: [20, 15],
+  91: [17, 20], 92: [20, 16], 93: [19, 18], 94: [18, 20], 95: [19, 19], 96: [20, 18], 97: [19, 20], 98: [20, 19], 100: [20, 20],
+  101: [17, 25], 104: [18, 25], 107: [19, 25], 110: [20, 25],
+};
+
+function oneDart(r) { return r === 50 ? [BULL] : (r >= 2 && r <= 40 && r % 2 === 0 ? [D(r / 2)] : null); }
+function twoDarts(r) {
+  if (r <= 40 && r % 2 === 1 && r >= 3) { // impair : on laisse le plus grand double « puissance de 2 »
+    for (const left of [32, 16, 8, 4, 2]) if (r - left >= 1 && r - left <= 20) return [S(r - left), D(left / 2)];
+  }
+  if (r >= 41 && r <= 60) { const left = r - 32 <= 20 ? 32 : 40; return [S(r - left), D(left / 2)]; }
+  const t = TWO_TREBLE[r];
+  if (t) return [T(t[0]), t[1] === 25 ? BULL : D(t[1])];
+  return null;
+}
 export function checkout(rem, dartsLeft = 3) {
-  if (rem > 170 || rem < 2) return null;
-  for (const dbl of DOUBLES) if (dartValue(dbl) === rem) return [dbl];
-  if (dartsLeft < 2) return null;
-  for (const dbl of DOUBLES) for (const a of ALL) if (dartValue(a) + dartValue(dbl) === rem) return [a, dbl];
-  if (dartsLeft < 3) return null;
-  for (const dbl of DOUBLES) for (const a of ALL) for (const b of ALL) if (dartValue(a) + dartValue(b) + dartValue(dbl) === rem) return [a, b, dbl];
+  if (rem < 2 || rem > 170) return null;
+  const one = oneDart(rem);
+  if (one && (rem <= 40 || dartsLeft === 1)) return one;
+  if (dartsLeft === 1) return null;
+  const two = twoDarts(rem);
+  if (two) return two;
+  if (one) return one; // 50 : Bull
+  if (dartsLeft === 2) return null;
+  for (const first of [T(20), T(19), T(18), T(17), BULL, OUTER]) {
+    const r2 = rem - dartValue(first);
+    const rest = r2 <= 40 && oneDart(r2) ? oneDart(r2) : twoDarts(r2) || oneDart(r2);
+    if (rest) return [first, ...rest];
+  }
   return null;
 }
 
@@ -180,7 +208,11 @@ export function cleanName(n, fallback = 'Joueur') {
 export function cleanEvent(ev) {
   if (!ev || typeof ev !== 'object') return null;
   if (ev.t === 'n') return { t: 'n' };
-  if (ev.t === 'tot') { const v = Number(ev.v); return Number.isInteger(v) && v >= 0 && v <= 180 ? { t: 'tot', v } : null; }
+  if (ev.t === 'tot') {
+    const v = Number(ev.v), d = Number(ev.d ?? 3), dd = Number(ev.dd ?? 0);
+    if (!Number.isInteger(v) || v < 0 || v > 180 || !Number.isInteger(d) || d < 1 || d > 3 || !Number.isInteger(dd) || dd < 0 || dd > 3) return null;
+    return { t: 'tot', v, d, dd };
+  }
   if (ev.t === 'd') {
     const s = Number(ev.s), m = Number(ev.m);
     if (!Number.isInteger(s) || !Number.isInteger(m) || !((s >= 0 && s <= 20) || s === 25) || m < 1 || m > 3 || (s === 25 && m > 2)) return null;
@@ -199,7 +231,7 @@ export function cleanConfig(c) {
     id: typeof c.id === 'string' && /^[a-z0-9]{1,40}$/.test(c.id) ? c.id : 'x' + Date.now().toString(36),
     mode: c.mode === 'cricket' ? 'cricket' : '501',
     startScore: Number(c.startScore) === 301 ? 301 : 501,
-    legsToWin: Number.isInteger(legs) && legs >= 1 && legs <= 5 ? legs : 3,
+    legsToWin: Number.isInteger(legs) && legs >= 1 && legs <= 7 ? legs : 3,
     doubleOut: c.doubleOut !== false,
     firstPlayer: c.firstPlayer === 1 ? 1 : 0,
     names: [cleanName(c.names?.[0], 'Joueur 1'), cleanName(c.names?.[1], 'Joueur 2')],

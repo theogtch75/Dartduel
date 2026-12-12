@@ -1,9 +1,8 @@
-import { newConfig, compute, summarize, checkout, dartLabel, CRICKET_NUMS, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
+import { newConfig, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
 import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
+import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
 
 const $app = document.getElementById('app');
-const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Le secret de la salle est toujours après le # : il n'est jamais envoyé au serveur web.
 const params = new URLSearchParams(location.hash.slice(1));
 const isLocalDev = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -11,138 +10,110 @@ const baseUrl = location.origin + location.pathname + (isLocalDev ? location.sea
 const store = {
   get name() { return localStorage.getItem('dd.name') || ''; },
   set name(v) { localStorage.setItem('dd.name', v); },
-  get matches() { try { return JSON.parse(localStorage.getItem('dd.matches') || '[]'); } catch { return []; } },
+  get matches() { try { const m = JSON.parse(localStorage.getItem('dd.matches') || '[]'); return Array.isArray(m) ? m : []; } catch { return []; } },
   set matches(v) { localStorage.setItem('dd.matches', JSON.stringify(v)); },
 };
+const fmt = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d).replace('.', ',') : '–';
 
 function qrImg(text) {
   const q = qrcode(0, 'M'); q.addData(text); q.make();
-  return q.createDataURL(4, 2);
+  return q.createDataURL(5, 2);
 }
 
-// ---------- Stats ----------
+// ---------- Historique / stats ----------
 function saveMatch(st, online) {
   const all = store.matches;
   if (all.some((m) => m.id === st.cfg.id)) return;
-  all.push({ id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, online, names: st.cfg.names, legsWon: st.legsWon, winner: st.winner, stats: [summarize(st, 0), summarize(st, 1)] });
+  all.push({ id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, start: st.cfg.startScore, online, names: st.cfg.names, legsWon: st.legsWon, winner: st.winner, stats: [summarize(st, 0), summarize(st, 1)] });
   store.matches = all;
 }
 
-function statsPage() {
-  const per = {};
-  for (const m of store.matches) m.names.forEach((n, i) => {
-    const p = per[n] ||= { matches: 0, wins: 0, legs: 0, x01: { darts: 0, points: 0, best: 0, n180: 0, coA: 0, coH: 0, bestCo: 0 }, cr: { darts: 0, marks: 0 } };
-    const s = m.stats[i];
-    p.matches++; if (m.winner === i) p.wins++; p.legs += m.legsWon[i];
-    if (m.mode === '501') { p.x01.darts += s.darts; p.x01.points += s.points; p.x01.best = Math.max(p.x01.best, s.best); p.x01.n180 += s.n180; p.x01.coA += s.coAttempts; p.x01.coH += s.coHits; p.x01.bestCo = Math.max(p.x01.bestCo, s.bestCheckout); }
-    else { p.cr.darts += s.darts; p.cr.marks += s.marks; }
-  });
-  const rows = Object.entries(per).map(([n, p]) => `<tr><td>${esc(n)}</td><td>${p.matches}</td><td>${p.wins}</td><td>${p.x01.darts ? (p.x01.points / p.x01.darts * 3).toFixed(1) : '–'}</td><td>${p.x01.best || '–'}</td><td>${p.x01.n180}</td><td>${p.x01.coA ? Math.round(p.x01.coH / p.x01.coA * 100) + ' %' : '–'}</td><td>${p.x01.bestCo || '–'}</td><td>${p.cr.darts ? (p.cr.marks / p.cr.darts * 3).toFixed(2) : '–'}</td></tr>`).join('');
-  const hist = store.matches.slice().reverse().slice(0, 30).map((m) => `<tr><td>${new Date(m.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${m.mode === '501' ? '501' : 'Cricket'}${m.online ? ' 🌐' : ''}</td><td>${esc(m.names[0])} ${m.legsWon[0]} – ${m.legsWon[1]} ${esc(m.names[1])}</td><td>${m.mode === '501' ? m.stats[0].avg + ' / ' + m.stats[1].avg : m.stats[0].mpr + ' / ' + m.stats[1].mpr}</td></tr>`).join('');
-  $app.innerHTML = '';
-  const el = h(`<div class="page" style="max-width:900px">
-    <div class="row"><button id="back">← Accueil</button><h2>Statistiques</h2></div>
-    <div class="card"><table class="stats"><tr><th>Joueur</th><th>Matchs</th><th>Victoires</th><th>Moy. 501</th><th>Meilleure volée</th><th>180</th><th>% finition</th><th>Meilleure finition</th><th>MPR Cricket</th></tr>${rows || '<tr><td colspan="9" class="muted">Aucun match terminé pour l’instant.</td></tr>'}</table></div>
-    <h3>Derniers matchs</h3>
-    <div class="card"><table class="stats"><tr><th>Date</th><th>Mode</th><th>Score</th><th>Moy./MPR</th></tr>${hist}</table></div>
-    <p class="muted">Les stats sont enregistrées sur cet ordinateur. Moyenne = points par 3 fléchettes. MPR = marques par 3 fléchettes. % finition = fléchettes réussies sur un double de finition.</p>
-    <button id="clear">Effacer l’historique</button>
-  </div>`);
-  el.querySelector('#back').onclick = home;
-  el.querySelector('#clear').onclick = () => { if (confirm('Effacer toutes les stats ?')) { store.matches = []; statsPage(); } };
-  $app.append(el);
+function aggregate(name) {
+  const a = { matches: 0, wins: 0, legs: 0, x01: { n: 0, darts: 0, points: 0, f9p: 0, f9d: 0, coA: 0, coH: 0, bestCo: 0, bestLeg: 0, legDarts: [], best: 0, n180: 0, n140: 0, n100: 0, n60: 0 }, cr: { n: 0, darts: 0, marks: 0 } };
+  for (const m of store.matches) {
+    const i = m.names.indexOf(name); if (i < 0) continue;
+    const s = m.stats[i] || {};
+    a.matches++; if (m.winner === i) a.wins++; a.legs += m.legsWon[i] || 0;
+    if (m.mode === '501') {
+      const x = a.x01; x.n++;
+      x.darts += s.darts || 0; x.points += s.points || 0; x.f9p += s.f9Points || 0; x.f9d += s.f9Darts || 0;
+      x.coA += s.coAttempts || 0; x.coH += s.coHits || 0; x.bestCo = Math.max(x.bestCo, s.bestCheckout || 0);
+      if (s.bestLeg) x.bestLeg = x.bestLeg ? Math.min(x.bestLeg, s.bestLeg) : s.bestLeg;
+      x.legDarts.push(...(s.wonLegDarts || []));
+      x.best = Math.max(x.best, s.best || 0);
+      for (const k of ['n180', 'n140', 'n100', 'n60']) x[k] += s[k] || 0;
+    } else { a.cr.n++; a.cr.darts += s.darts || 0; a.cr.marks += s.marks || 0; }
+  }
+  return a;
 }
 
-// ---------- Tableau de score + saisie (commun local / en ligne) ----------
-function gameView({ getState, onEvent, onUndo, canInput = () => true, extraTop = '' }) {
-  const root = h(`<div class="gv"></div>`);
-  let mult = 1;
-  let totalMode = false;
-
-  function render() {
-    const { cfg, events } = getState();
-    if (!cfg) { root.innerHTML = `<div class="card muted">En attente du lancement du match…</div>`; return; }
-    const st = compute(cfg, events);
-    if (st.winner !== null) saveMatch(st, !!getState().online);
-    const leg = st.leg;
-    const cur = st.current;
-    let board = '';
-    if (cfg.mode === '501') {
-      board = `<div class="score">${[0, 1].map((p) => {
-        const s = summarize(st, p);
-        const isCur = p === cur && st.winner === null;
-        const rem = leg.remaining[p];
-        const co = isCur ? checkout(rem, 3 - leg.turn.length) : null;
-        return `<div class="pl ${isCur ? 'cur' : ''}"><div class="name"><span>${esc(cfg.names[p])}</span><span>${st.legsWon[p]} 🏆</span></div>
-          <div class="rem">${rem}</div>
-          <div class="info">Moy. ${s.avg} · Fl. ${s.darts}</div>
-          <div class="darts">${isCur ? leg.turn.map((d) => `<span>${dartLabel(d)}</span>`).join('') : ''}</div>
-          <div class="co">${co ? co.map(dartLabel).join(' · ') : '&nbsp;'}</div></div>`;
-      }).join('')}</div>`;
-    } else {
-      const mk = (n) => ['', '/', '✕', 'Ⓧ'][Math.min(3, n)];
-      board = `<div class="score">${[0, 1].map((p) => `<div class="pl ${p === cur && st.winner === null ? 'cur' : ''}"><div class="name"><span>${esc(cfg.names[p])}</span><span>${st.legsWon[p]} 🏆</span></div><div class="rem">${leg.points[p]}</div><div class="info">MPR ${summarize(st, p).mpr}</div><div class="darts">${p === cur ? leg.turn.map((d) => `<span>${dartLabel(d)}</span>`).join('') : ''}</div></div>`).join('')}</div>
-      <table class="cr">${CRICKET_NUMS.map((n) => `<tr><td class="${leg.marks[0][n] >= 3 ? 'closed' : ''}">${mk(leg.marks[0][n])}</td><td class="n">${n === 25 ? 'Bull' : n}</td><td class="${leg.marks[1][n] >= 3 ? 'closed' : ''}">${mk(leg.marks[1][n])}</td></tr>`).join('')}</table>`;
-    }
-    const lastTurns = st.legs.flatMap((l, i) => l.turns.map((t) => ({ ...t, leg: i + 1 }))).slice(-8).reverse()
-      .map((t) => `<div>Manche ${t.leg} · ${esc(cfg.names[t.player])} : ${t.total !== null ? 'total ' + t.total : t.darts.map(dartLabel).join(', ') || '—'}${cfg.mode === '501' ? ` = ${t.bust ? 'BUST' : t.score}` : ''}</div>`).join('');
-    const can = canInput() && st.winner === null;
-    const n = [];
-    for (let i = 1; i <= 20; i++) n.push(`<button data-s="${i}" ${!can ? 'disabled' : ''}>${i}</button>`);
-    root.innerHTML = `${extraTop}
-      <div class="muted">${cfg.mode === '501' ? cfg.startScore + (cfg.doubleOut ? ' double out' : '') : 'Cricket'} · Premier à ${cfg.legsToWin} manches · Manche ${st.legs.length}</div>
-      ${board}
-      ${st.winner !== null ? `<div class="winner">🏆 ${esc(cfg.names[st.winner])} gagne ${st.legsWon[st.winner]}–${st.legsWon[1 - st.winner]} !</div>` : `<div class="muted">À ${esc(cfg.names[cur])} de jouer</div>`}
-      <div class="card">
-        <div class="mults">${[1, 2, 3].map((m) => `<button data-m="${m}" class="${mult === m ? 'on' : ''}" ${!can ? 'disabled' : ''}>${['Simple', 'Double', 'Triple'][m - 1]}</button>`).join('')}</div>
-        <div class="pad">${n.join('')}<button data-s="25" ${!can || mult === 3 ? 'disabled' : ''}>${mult === 2 ? 'Bull' : '25'}</button><button data-s="0" class="wide" ${!can ? 'disabled' : ''}>Raté</button></div>
-        <div class="actions"><button id="undo" ${!events.length || !canInput() ? 'disabled' : ''}>↶ Annuler</button><button id="next" ${!can || !leg.turn.length ? 'disabled' : ''}>Fin de volée</button>${cfg.mode === '501' ? `<button id="tot" ${!can || leg.turn.length ? 'disabled' : ''}>Total volée</button>` : '<span></span>'}</div>
-        ${totalMode ? `<div class="row"><input id="totv" type="number" min="0" max="180" placeholder="Score de la volée" style="width:150px"><button id="totok" class="primary">OK</button></div>` : ''}
-      </div>
-      <div class="log">${lastTurns}</div>`;
-    root.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { mult = +b.dataset.m; render(); });
-    root.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { const s = +b.dataset.s; onEvent({ t: 'd', s, m: s === 0 ? 1 : mult }); mult = 1; });
-    root.querySelector('#undo').onclick = () => onUndo();
-    root.querySelector('#next').onclick = () => onEvent({ t: 'n' });
-    const tot = root.querySelector('#tot');
-    if (tot) tot.onclick = () => { totalMode = !totalMode; render(); root.querySelector('#totv')?.focus(); };
-    const totok = root.querySelector('#totok');
-    if (totok) {
-      const go = () => { const v = parseInt(root.querySelector('#totv').value, 10); if (v >= 0 && v <= 180) { totalMode = false; onEvent({ t: 'tot', v }); } };
-      totok.onclick = go;
-      root.querySelector('#totv').onkeydown = (e) => { if (e.key === 'Enter') go(); };
-    }
-  }
-  render();
-  return { el: root, render };
+function statsPage(selected) {
+  const names = [...new Set(store.matches.flatMap((m) => m.names))];
+  const me = selected && names.includes(selected) ? selected : (names.includes(store.name) ? store.name : names[0]);
+  $app.innerHTML = '';
+  const el = h(`<div class="page wide">
+    <header class="topbar"><button class="ghost" id="back">${icon.back}Accueil</button><h2>Statistiques</h2><span></span></header>
+    <div id="body"></div>
+  </div>`);
+  el.querySelector('#back').onclick = home;
+  const body = el.querySelector('#body');
+  if (!me) { body.innerHTML = '<div class="empty">Aucun match terminé pour l’instant. Les stats apparaîtront après ta première partie.</div>'; $app.append(el); return; }
+  const a = aggregate(me);
+  const x = a.x01;
+  const tile = (label, value, note = '') => `<div class="tile"><span class="lbl">${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
+  const hist = store.matches.filter((m) => m.names.includes(me)).reverse().slice(0, 40).map((m) => {
+    const i = m.names.indexOf(me), o = 1 - i, s = m.stats[i] || {};
+    const won = m.winner === i;
+    return `<tr><td class="d">${new Date(m.date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ' <span class="tag">en ligne</span>' : ''}</td><td>contre ${esc(m.names[o])}</td><td class="res ${won ? 'w' : 'l'}">${won ? 'V' : 'D'} ${m.legsWon[i]}–${m.legsWon[o]}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' moy.'}</td></tr>`;
+  }).join('');
+  body.innerHTML = `
+    <div class="chips">${names.map((n) => `<button data-n="${esc(n)}" class="${n === me ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
+    <div class="tiles">
+      ${tile('Matchs', a.matches, `${a.wins} gagné${a.wins > 1 ? 's' : ''} · ${a.matches ? Math.round(a.wins / a.matches * 100) : 0} %`)}
+      ${tile('Moyenne 501', x.darts ? fmt(x.points / x.darts * 3, 2) : '–', 'par 3 fléchettes')}
+      ${tile('9 premières', x.f9d ? fmt(x.f9p / x.f9d * 3, 2) : '–', 'moyenne en début de manche')}
+      ${tile('Réussite au double', x.coA ? fmt(x.coH / x.coA * 100, 1) + ' %' : '–', `${x.coH} sur ${x.coA}`)}
+      ${tile('Meilleur finish', x.bestCo || '–')}
+      ${tile('Meilleure manche', x.bestLeg ? x.bestLeg + ' fl.' : '–', x.legDarts.length ? `moy. ${fmt(x.legDarts.reduce((p, q) => p + q, 0) / x.legDarts.length, 1)} fl.` : '')}
+      ${tile('Meilleure volée', x.best || '–')}
+      ${tile('180', x.n180, `140+ ${x.n140} · 100+ ${x.n100} · 60+ ${x.n60}`)}
+      ${tile('Cricket', a.cr.darts ? fmt(a.cr.marks / a.cr.darts * 3, 2) : '–', 'marques par volée')}
+    </div>
+    <h3 class="sec">Derniers matchs</h3>
+    <table class="hist">${hist}</table>
+    <p class="note">Les stats sont enregistrées dans ce navigateur, sur cet ordinateur.</p>
+    <button class="ghost danger" id="clear">Effacer l’historique</button>`;
+  body.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => statsPage(b.dataset.n));
+  body.querySelector('#clear').onclick = () => { if (confirm('Effacer toutes les stats de cet ordinateur ?')) { store.matches = []; statsPage(); } };
+  $app.append(el);
 }
 
 // Point d'entrée pour un futur comptage automatique : window.dartInput(20, 3) = triple 20.
 let currentDartSink = null;
 window.dartInput = (s, m = 1) => currentDartSink?.({ t: 'd', s, m });
 
-function setupForm(defaults = {}) {
-  return `<div class="row"><label>Mode <select id="mode"><option value="501">501</option><option value="301">301</option><option value="cricket">Cricket</option></select></label>
-    <label>Manches gagnantes <select id="legs">${[1, 2, 3, 4, 5].map((n) => `<option ${n === (defaults.legs || 3) ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
-    <div class="row"><label><input type="checkbox" id="dout" checked> Double out</label>
-    <label>Commence <select id="first"><option value="0">Joueur 1</option><option value="1">Joueur 2</option><option value="r">Au hasard</option></select></label></div>`;
-}
 function readSetup(el, names) {
-  const mode = el.querySelector('#mode').value;
-  const f = el.querySelector('#first').value;
-  return newConfig({ mode: mode === 'cricket' ? 'cricket' : '501', startScore: mode === '301' ? 301 : 501, legsToWin: +el.querySelector('#legs').value, doubleOut: el.querySelector('#dout').checked, names, firstPlayer: f === 'r' ? Math.round(Math.random()) : +f });
+  const mode = segVal(el, 'mode');
+  const f = segVal(el, 'first');
+  return newConfig({ mode: mode === 'cricket' ? 'cricket' : '501', startScore: mode === '301' ? 301 : 501, legsToWin: +segVal(el, 'legs'), doubleOut: segVal(el, 'dout') === '1', names, firstPlayer: f === 'r' ? Math.round(Math.random()) : +f });
 }
 
 // ---------- Partie locale ----------
 function localGame() {
   $app.innerHTML = '';
   const el = h(`<div class="page">
-    <div class="row"><button id="back">← Accueil</button><h2>Partie locale</h2></div>
-    <div class="card"><div class="row"><input id="n1" placeholder="Joueur 1" value="${esc(store.name)}"><input id="n2" placeholder="Joueur 2"></div>${setupForm()}<button class="primary" id="go">Lancer le match</button></div>
+    <header class="topbar"><button class="ghost" id="back">${icon.back}Accueil</button><h2>Partie sur place</h2><span></span></header>
+    <div class="card">
+      <div class="two"><label class="field"><span class="lbl">Joueur 1</span><input id="n1" value="${esc(store.name)}" placeholder="Joueur 1" maxlength="20"></label>
+      <label class="field"><span class="lbl">Joueur 2</span><input id="n2" placeholder="Joueur 2" maxlength="20"></label></div>
+      ${setupForm()}
+      <button class="primary block" id="go">Lancer le match</button>
+    </div>
   </div>`);
+  wireSegs(el);
   el.querySelector('#back').onclick = home;
   el.querySelector('#go').onclick = () => {
-    const names = [el.querySelector('#n1').value.trim() || 'Joueur 1', el.querySelector('#n2').value.trim() || 'Joueur 2'];
+    const names = [cleanName(el.querySelector('#n1').value, 'Joueur 1'), cleanName(el.querySelector('#n2').value, 'Joueur 2')];
     const state = { cfg: readSetup(el, names), events: [] };
     localStorage.setItem('dd.local', JSON.stringify(state));
     playLocal(state);
@@ -150,18 +121,22 @@ function localGame() {
   $app.append(el);
 }
 function playLocal(state) {
+  state.cfg = cleanConfig(state.cfg); state.events = cleanEvents(state.events);
   $app.innerHTML = '';
-  const page = h(`<div class="page"><div class="row"><button id="back">← Accueil</button><button id="again">Nouveau match</button></div></div>`);
+  const page = h(`<div class="page game"><header class="topbar"><button class="ghost" id="back">${icon.back}Accueil</button><span class="brand-s">DartDuel</span><span></span></header></div>`);
   const persist = () => localStorage.setItem('dd.local', JSON.stringify(state));
+  const push = (ev) => { state.events.push(ev); persist(); gv.render(); };
   const gv = gameView({
     getState: () => state,
-    onEvent: (ev) => { state.events.push(ev); persist(); gv.render(); },
+    onEvent: push,
     onUndo: () => { state.events.pop(); persist(); gv.render(); },
+    canInput: () => true,
+    onSaveMatch: (st) => saveMatch(st, false),
+    onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: 1 - c.firstPlayer }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
   });
-  currentDartSink = (ev) => { state.events.push(ev); persist(); gv.render(); };
+  currentDartSink = push;
   page.append(gv.el);
   page.querySelector('#back').onclick = home;
-  page.querySelector('#again').onclick = () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: 1 - c.firstPlayer }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); };
   $app.append(page);
 }
 
@@ -170,36 +145,39 @@ function playLocal(state) {
 async function onlineGame(room, link, slot) {
   const isHost = slot === 'A';
   const myName = cleanName(store.name, isHost ? 'Joueur 1' : 'Joueur 2');
-  const state = { cfg: null, events: [], online: true, names: isHost ? [myName, '…'] : ['…', myName] };
+  const state = { cfg: null, events: [], names: isHost ? [myName, 'Adversaire'] : ['Hôte', myName] };
   if (isHost) { try { const saved = JSON.parse(sessionStorage.getItem('dd.host.' + room) || 'null'); if (saved) { state.cfg = cleanConfig(saved.cfg); state.events = cleanEvents(saved.events); state.names = [cleanName(saved.names?.[0]), cleanName(saved.names?.[1])]; } } catch {} }
   // Le QR du téléphone contient directement la clé (il n'est affiché que sur ton propre écran).
   const camUrl = `${baseUrl}#k=${room}&s=${slot}&cam=1`;
   const joinUrl = `${baseUrl}#join=${link}`;
   $app.innerHTML = '';
   const el = h(`<div class="online">
-    <div class="videos">
-      <div class="vbox"><video id="oppBoard" autoplay playsinline muted></video><div class="lbl">Cible adverse</div></div>
-      <div class="vsmall">
-        <div class="vbox"><video id="oppFace" autoplay playsinline></video><div class="lbl">Adversaire</div></div>
-        <div class="vbox"><video id="myBoard" autoplay playsinline muted></video><div class="lbl">Ma cible</div></div>
-        <div class="vbox"><video id="myFace" autoplay playsinline muted></video><div class="lbl">Moi</div></div>
+    <section class="stage">
+      <div class="vbox main"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">Cible adverse</span><span class="vempty">La cible de ton adversaire apparaîtra ici</span></div>
+      <div class="thumbs">
+        <div class="vbox"><video id="oppFace" autoplay playsinline></video><span class="vl">Adversaire</span></div>
+        <div class="vbox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">Ma cible</span></div>
+        <div class="vbox"><video id="myFace" autoplay playsinline muted></video><span class="vl">Moi</span></div>
       </div>
-    </div>
-    <div class="side">
-      <div class="row"><button id="back">← Quitter</button><button id="mic">🎤 Micro</button><button id="snd" style="display:none">🔊 Activer le son</button><span class="muted" id="conn">Connexion…</span></div>
-      <details class="card" id="setup" open><summary>🔒 Salle privée · connecter mon téléphone</summary>
-        <div class="row"><div class="qr"><img src="${qrImg(camUrl)}"></div><div class="muted">Scanne avec l’iPhone posé près de ta cible (appareil photo → lien). Il enverra la vidéo de ta cible aux deux ordis.</div></div>
-        <div class="muted">Ne montre pas ce QR code : il donne accès à la salle sans mot de passe.</div>
-        ${isHost ? `<div class="muted">Lien à envoyer à ton adversaire. Donne-lui le mot de passe par un autre moyen (à l’oral, par téléphone).</div><div class="row"><input readonly value="${esc(joinUrl)}" style="flex:1" id="jl"><button id="copy">Copier</button></div>` : ''}
+    </section>
+    <aside class="side">
+      <header class="topbar"><button class="ghost" id="back">${icon.back}Quitter</button><span class="conn" id="conn"><i></i><span>Connexion…</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="Activer le son">${icon.sound}</button><button class="ghost icon" id="mic" title="Couper le micro">${icon.mic}</button></span></header>
+      <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>Salle privée · invitation et téléphone</span></summary>
+        <div class="qrrow"><div class="qr"><img alt="QR code du téléphone" src="${qrImg(camUrl)}"></div><div><b>Ton iPhone</b><p>Scanne ce code avec l’appareil photo de l’iPhone posé près de ta cible. Ne le montre à personne : il donne accès à la salle.</p></div></div>
+        ${isHost ? `<div class="invite"><b>Ton adversaire</b><p>Envoie-lui ce lien, et donne-lui le mot de passe par un autre moyen (à l’oral).</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">Copier</button></div></div>` : ''}
       </details>
-      ${isHost ? `<details class="card" id="matchsetup" ${state.cfg ? '' : 'open'}><summary>Nouveau match</summary>${setupForm()}<button class="primary" id="go">Lancer le match</button></details>` : ''}
       <div id="approve"></div>
+      ${isHost ? `<details class="card fold" id="matchsetup" ${state.cfg ? '' : 'open'}><summary><span>Nouveau match</span></summary>${setupForm({ p1: state.names[0], p2: 'Adversaire' })}<button class="primary block" id="go">Lancer le match</button></details>` : ''}
       <div id="gv"></div>
-    </div>
+    </aside>
   </div>`);
   $app.append(el);
+  wireSegs(el);
   el.querySelector('#back').onclick = () => { location.href = baseUrl; };
-  el.querySelector('#copy')?.addEventListener('click', () => { navigator.clipboard?.writeText(joinUrl); });
+  el.querySelector('#copy')?.addEventListener('click', (e) => { navigator.clipboard?.writeText(joinUrl); e.target.textContent = 'Copié'; });
+
+  const connEl = el.querySelector('#conn');
+  const setConn = (s, text) => { connEl.dataset.s = s; connEl.querySelector('span').textContent = text; };
 
   let localStream = null;
   try {
@@ -207,9 +185,9 @@ async function onlineGame(room, link, slot) {
   } catch (e) {
     try { localStream = await navigator.mediaDevices.getUserMedia({ video: true }); } catch { /* pas de webcam : on joue quand même */ }
   }
-  if (localStream) el.querySelector('#myFace').srcObject = localStream;
+  if (localStream) { el.querySelector('#myFace').srcObject = localStream; el.querySelector('#myFace').closest('.vbox').classList.add('live'); }
   const micBtn = el.querySelector('#mic');
-  const setMic = (on) => { localStream?.getAudioTracks().forEach((t) => t.enabled = on); micBtn.textContent = on ? '🎤 Micro' : '🔇 Micro coupé'; micBtn.classList.toggle('on', !on); };
+  const setMic = (on) => { localStream?.getAudioTracks().forEach((t) => t.enabled = on); micBtn.innerHTML = on ? icon.mic : icon.micOff; micBtn.classList.toggle('off', !on); micBtn.title = on ? 'Couper le micro' : 'Réactiver le micro'; };
   micBtn.onclick = () => setMic(!(localStream?.getAudioTracks()[0]?.enabled));
   if (!localStream?.getAudioTracks().length) micBtn.disabled = true;
 
@@ -217,14 +195,16 @@ async function onlineGame(room, link, slot) {
   const showVideo = (kind, stream) => {
     const v = el.querySelector('#' + kind);
     v.srcObject = stream;
-    if (stream) v.play().catch(() => { sndBtn.style.display = ''; });
+    v.closest('.vbox').classList.toggle('live', !!stream);
+    if (stream) v.play().catch(() => { sndBtn.hidden = false; });
   };
-  sndBtn.onclick = () => { el.querySelectorAll('video').forEach((v) => v.play().catch(() => {})); sndBtn.style.display = 'none'; };
+  sndBtn.onclick = () => { el.querySelectorAll('video').forEach((v) => v.play().catch(() => {})); sndBtn.hidden = true; };
 
   let net;
   // L'hôte valide qui entre : rien n'est envoyé ni reçu (score, vidéo, voix) avant son accord.
   let approval = isHost ? (sessionStorage.getItem('dd.ok.' + room) || 'pending') : 'yes';
-  let approvalWaiters = [];
+  const approvalWaiters = [];
+  let pendingName = null;
   const decide = (v) => {
     approval = v;
     sessionStorage.setItem('dd.ok.' + room, v);
@@ -233,13 +213,12 @@ async function onlineGame(room, link, slot) {
     if (v === 'yes') { if (pendingName) { state.names[1] = pendingName; if (state.cfg) state.cfg.names[1] = pendingName; } gv.render(); broadcast(); } else net?.kick();
   };
   const approve = () => approval === 'pending' ? new Promise((r) => approvalWaiters.push(r)) : Promise.resolve(approval === 'yes');
-  let pendingName = null;
   const askApproval = (name) => {
     pendingName = name;
     if (approval === 'no') { net?.kick(); return; }
     if (approval !== 'pending') return;
     const box = el.querySelector('#approve');
-    box.innerHTML = `<div class="card" style="border-color:#e0a80d"><b>${esc(name)}</b> veut rejoindre la partie (il a le lien et le mot de passe).<div class="row"><button class="primary" id="ok">Accepter</button><button id="ko">Refuser</button></div></div>`;
+    box.innerHTML = `<div class="card alert"><p><b>${esc(name)}</b> veut rejoindre la partie. Il a le lien et le mot de passe.</p><div class="two"><button class="primary" id="ok">Accepter</button><button class="ghost" id="ko">Refuser</button></div></div>`;
     box.querySelector('#ok').onclick = () => decide('yes');
     box.querySelector('#ko').onclick = () => decide('no');
   };
@@ -251,33 +230,32 @@ async function onlineGame(room, link, slot) {
     else return;
     gv.render(); broadcast();
   };
+  const startMatch = (cfg) => {
+    state.cfg = cfg; state.events = [];
+    el.querySelector('#matchsetup').open = false;
+    el.querySelector('#setup').open = false;
+    gv.render(); broadcast();
+  };
   const gv = gameView({
     getState: () => state,
     onEvent: (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev }),
     onUndo: () => isHost ? apply({ type: 'undo' }) : net?.send({ type: 'undo' }),
     canInput: () => isHost || !!net?.connected,
+    onSaveMatch: (st) => saveMatch(st, true),
+    onRematch: isHost ? () => { const c = state.cfg; startMatch(newConfig({ ...c, names: state.names.slice(), firstPlayer: 1 - c.firstPlayer })); } : undefined,
   });
   currentDartSink = (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev });
   el.querySelector('#gv').append(gv.el);
+  if (isHost) el.querySelector('#go').onclick = () => startMatch(readSetup(el.querySelector('#matchsetup'), state.names.slice()));
 
-  if (isHost) {
-    el.querySelector('#go').onclick = () => {
-      state.cfg = readSetup(el.querySelector('#matchsetup'), state.names.slice());
-      state.events = [];
-      el.querySelector('#matchsetup').open = false;
-      el.querySelector('#setup').open = false;
-      gv.render(); broadcast();
-    };
-  }
-
-  const connEl = el.querySelector('#conn');
   try {
     net = await startComputer({
       secret: room, slot, localStream, approve: isHost ? approve : undefined,
       onVideo: showVideo,
-      onStatus: (s) => connEl.textContent = s,
+      onStatus: (s) => setConn('warn', s),
       onConn: (ok) => {
-        connEl.textContent = ok ? (isHost ? '🟢 Adversaire connecté' : '🟢 Connecté · en attente de l’accord de l’hôte si besoin') : '🟠 En attente de l’adversaire…';
+        if (ok) setConn('ok', isHost ? 'Adversaire connecté' : 'Connecté · en attente de l’hôte');
+        else setConn('wait', 'En attente de l’adversaire');
         if (ok && !isHost) net?.send({ type: 'hello', name: myName });
         if (ok && isHost) broadcast();
         gv.render();
@@ -294,15 +272,15 @@ async function onlineGame(room, link, slot) {
           state.cfg = msg.cfg ? cleanConfig(msg.cfg) : null;
           state.events = cleanEvents(msg.events);
           state.names = [cleanName(msg.names?.[0], 'Joueur 1'), cleanName(msg.names?.[1], 'Joueur 2')];
-          connEl.textContent = '🟢 Adversaire connecté';
+          setConn('ok', 'Adversaire connecté');
           gv.render();
         }
       },
     });
-    connEl.textContent = '🟠 En attente de l’adversaire…';
-    if (!isHost) setTimeout(() => { if (!net.connected) connEl.textContent = '🟠 Hôte introuvable : vérifie le lien et le mot de passe (et que l’hôte a bien la page ouverte).'; }, 20000);
+    setConn('wait', 'En attente de l’adversaire');
+    if (!isHost) setTimeout(() => { if (!net.connected) setConn('warn', 'Hôte introuvable : vérifie le lien et le mot de passe'); }, 20000);
   } catch (e) {
-    connEl.textContent = '❌ Impossible de joindre le serveur : ' + (e.type || e.message);
+    setConn('err', 'Serveur injoignable : ' + (e.type || e.message));
   }
 }
 
@@ -310,7 +288,7 @@ async function onlineGame(room, link, slot) {
 async function cameraMode(room, slot) { // room = clé dérivée
   $app.innerHTML = '';
   const el = h(`<div class="cam"><video autoplay playsinline muted></video>
-    <div class="bar"><button id="sw">🔄 Caméra</button><span id="st" class="muted">Démarrage…</span></div></div>`);
+    <div class="cam-bar"><button class="ghost" id="sw">Changer d’objectif</button><span id="st">Démarrage…</span></div></div>`);
   $app.append(el);
   const video = el.querySelector('video');
   const stEl = el.querySelector('#st');
@@ -326,6 +304,7 @@ async function cameraMode(room, slot) { // room = clé dérivée
   try { devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); } catch {}
   const curId = stream.getVideoTracks()[0]?.getSettings().deviceId;
   idx = devices.findIndex((d) => d.deviceId === curId);
+  if (devices.length < 2) el.querySelector('#sw').hidden = true;
   // Garder l'écran allumé
   const wake = async () => { try { await navigator.wakeLock?.request('screen'); } catch {} };
   wake(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
@@ -350,36 +329,43 @@ function home() {
   history.replaceState(null, '', baseUrl + (pendingJoin ? '#join=' + pendingJoin : ''));
   $app.innerHTML = '';
   const hasLocal = !!localStorage.getItem('dd.local');
-  const el = h(`<div class="page">
-    <h1>🎯 DartDuel</h1>
-    <div class="row"><label>Ton prénom <input id="name" value="${esc(store.name)}" placeholder="Prénom"></label></div>
-    <div class="big-btns">
-      <div class="card"><div class="row"><input id="pwd" type="password" placeholder="Mot de passe de la partie (8 caractères min.)" autocomplete="off" style="flex:1"></div>
-        <button class="primary" id="host">Créer une partie en ligne</button>
-        <div class="row"><input id="code" placeholder="Ou colle ici le lien reçu" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}" style="flex:1"><button id="join">Rejoindre</button></div>
-        <div class="muted" id="perr"></div></div>
-      <button id="local">Partie locale (même cible)</button>
-      ${hasLocal ? '<button id="resume">Reprendre la partie locale</button>' : ''}
-      <button id="stats">Statistiques</button>
-    </div>
-    <p class="muted">Pour jouer en ligne : chacun ouvre ce site sur son ordi (webcam + micro), puis scanne le QR code avec son iPhone posé près de sa cible. Un casque évite l’écho.</p>
+  const el = h(`<div class="page home">
+    <header class="brand"><div class="logo"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/><circle cx="20" cy="20" r="11"/><circle cx="20" cy="20" r="3.5" class="bull"/></svg></div><div><h1>DartDuel</h1><p>Fléchettes en face à face, même à distance.</p></div></header>
+    <label class="field"><span class="lbl">Ton prénom</span><input id="name" value="${esc(store.name)}" placeholder="Prénom" maxlength="20"></label>
+    <section class="card">
+      <div class="card-h"><h2>En ligne</h2><span class="note">Vidéo de la cible, webcam et voix</span></div>
+      <label class="field"><span class="lbl">Mot de passe de la partie</span><input id="pwd" type="password" placeholder="8 caractères minimum" autocomplete="off"></label>
+      <div class="two">
+        <button class="primary" id="host">Créer une partie</button>
+        <button class="ghost" id="showjoin">${pendingJoin ? 'Rejoindre' : 'J’ai reçu un lien'}</button>
+      </div>
+      <div class="joinrow" ${pendingJoin ? '' : 'hidden'}><input id="code" placeholder="Colle ici le lien reçu" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}"><button class="primary" id="join">Rejoindre</button></div>
+      <div class="err" id="perr"></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>Sur place</h2><span class="note">Deux joueurs, une cible</span></div>
+      <div class="two"><button class="ghost" id="local">Nouvelle partie</button>${hasLocal ? '<button class="ghost" id="resume">Reprendre</button>' : '<span></span>'}</div>
+    </section>
+    <button class="ghost block" id="stats">Statistiques</button>
+    <p class="foot">Chacun ouvre le site sur son ordi, puis scanne le QR code avec son iPhone posé près de sa cible. Un casque évite l’écho.</p>
   </div>`);
-  const saveName = () => { store.name = el.querySelector('#name').value.trim(); };
+  const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
-  const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = 'Choisis un mot de passe d’au moins 8 caractères.'; return null; } return p; };
-  el.querySelector('#host').onclick = async () => { saveName(); const p = getPwd(); if (!p) return; perr.textContent = 'Préparation…'; enterRoom(newRoomSecret(), p, 'A'); };
-  el.querySelector('#join').onclick = async () => {
+  const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = 'Choisis un mot de passe d’au moins 8 caractères.'; el.querySelector('#pwd').focus(); return null; } return p; };
+  el.querySelector('#host').onclick = () => { saveName(); const p = getPwd(); if (!p) return; perr.textContent = ''; enterRoom(newRoomSecret(), p, 'A'); };
+  el.querySelector('#showjoin').onclick = () => { const r = el.querySelector('.joinrow'); if (!r.hidden && pendingJoin) { el.querySelector('#join').click(); return; } r.hidden = false; el.querySelector('#code').focus(); };
+  el.querySelector('#join').onclick = () => {
     saveName();
     const v = el.querySelector('#code').value.trim();
     const r = (v.match(/join=([A-Za-z0-9]{22})/) || v.match(/^([A-Za-z0-9]{22})$/) || [])[1];
-    if (!r) { perr.textContent = 'Lien invalide.'; return; }
+    if (!r) { perr.textContent = 'Ce lien n’est pas valide.'; return; }
     const p = getPwd(); if (!p) return;
-    perr.textContent = 'Connexion…';
+    perr.textContent = '';
     enterRoom(r, p, 'B');
   };
   el.querySelector('#local').onclick = () => { saveName(); localGame(); };
-  el.querySelector('#resume')?.addEventListener('click', () => playLocal(JSON.parse(localStorage.getItem('dd.local'))));
-  el.querySelector('#stats').onclick = statsPage;
+  el.querySelector('#resume')?.addEventListener('click', () => { try { playLocal(JSON.parse(localStorage.getItem('dd.local'))); } catch { localGame(); } });
+  el.querySelector('#stats').onclick = () => statsPage();
   $app.append(el);
 }
 
@@ -392,7 +378,7 @@ async function enterRoom(link, password, slot) {
 // Rechargement d'une salle sans clé en mémoire : on redemande le mot de passe.
 function passwordPage(link, slot) {
   $app.innerHTML = '';
-  const el = h(`<div class="page"><h2>🔒 Mot de passe de la partie</h2><div class="row"><input id="pwd" type="password" autocomplete="off" style="flex:1"><button class="primary" id="ok">Entrer</button></div><button id="back">← Accueil</button></div>`);
+  const el = h(`<div class="page narrow"><section class="card"><div class="card-h"><h2>Mot de passe de la partie</h2></div><label class="field"><input id="pwd" type="password" autocomplete="off"></label><button class="primary block" id="ok">Entrer</button></section><button class="ghost" id="back">${icon.back}Accueil</button></div>`);
   el.querySelector('#ok').onclick = () => { const p = el.querySelector('#pwd').value; if (p) enterRoom(link, p, slot); };
   el.querySelector('#back').onclick = () => { location.href = baseUrl; };
   $app.append(el);
@@ -401,7 +387,7 @@ function passwordPage(link, slot) {
 // ---------- Routage ----------
 const room = params.get('r');
 const slot = params.get('s');
-if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = '<div class="page">Ce site doit être ouvert en HTTPS.</div>';
+if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = '<div class="page narrow"><div class="empty">Ce site doit être ouvert en HTTPS.</div></div>';
 else if (validKey(params.get('k')) && (slot === 'A' || slot === 'B') && params.get('cam') === '1') cameraMode(params.get('k'), slot);
 else if (validSecret(room) && (slot === 'A' || slot === 'B')) {
   const key = sessionStorage.getItem('dd.key.' + room);

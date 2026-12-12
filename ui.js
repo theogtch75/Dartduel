@@ -1,0 +1,232 @@
+// Composants d'interface : tableau de score, saisie, fin de match, réglages.
+import { compute, summarize, checkout, dartLabel, CRICKET_NUMS, onDouble } from './game.js';
+
+export const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (x, d = 1) => (x || x === 0) && Number.isFinite(x) ? x.toFixed(d).replace('.', ',') : '–';
+
+export const icon = {
+  back: '<svg viewBox="0 0 24 24" class="ic"><path d="M15 5l-7 7 7 7"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" class="ic"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 12h-2" transform="translate(0 -6)"/></svg>',
+  del: '<svg viewBox="0 0 24 24" class="ic"><path d="M9 6h11v12H9l-6-6z"/><path d="M12 10l4 4m0-4l-4 4"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" class="ic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24" class="ic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3M4 4l16 16"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" class="ic"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
+  sound: '<svg viewBox="0 0 24 24" class="ic"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 010 6"/></svg>',
+};
+
+// Marques du Cricket dessinées (/, X, cercle barré)
+const mark = (n) => {
+  if (!n) return '<span class="mk"></span>';
+  const l1 = '<line x1="5" y1="19" x2="19" y2="5"/>', l2 = '<line x1="5" y1="5" x2="19" y2="19"/>';
+  return `<span class="mk"><svg viewBox="0 0 24 24">${l1}${n >= 2 ? l2 : ''}${n >= 3 ? '<circle cx="12" cy="12" r="10"/>' : ''}</svg></span>`;
+};
+
+const IMPOSSIBLE = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
+const QUICK = [26, 41, 45, 60, 81, 85, 100, 140, 180];
+
+// ---------- Réglages d'un match (contrôles segmentés) ----------
+const seg = (name, opts, val) => `<div class="seg" data-name="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+export function setupForm(d = {}) {
+  return `<div class="setup">
+    <label class="lbl">Jeu</label>${seg('mode', [['501', '501'], ['301', '301'], ['cricket', 'Cricket']], d.mode || '501')}
+    <label class="lbl">Premier à</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [7, '7']], d.legs || 3)}
+    <label class="lbl">Finir sur un double</label>${seg('dout', [['1', 'Oui'], ['0', 'Non']], '1')}
+    <label class="lbl">Commence</label>${seg('first', [['0', d.p1 || 'Joueur 1'], ['1', d.p2 || 'Joueur 2'], ['r', 'Au hasard']], '0')}
+  </div>`;
+}
+export function wireSegs(root) {
+  root.querySelectorAll('.seg').forEach((s) => s.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    s.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  }));
+}
+export const segVal = (root, name) => root.querySelector(`.seg[data-name="${name}"] .on`)?.dataset.v;
+
+// ---------- Statistiques comparées ----------
+export function statRows(cfg, a, b) {
+  const rows = cfg.mode === '501' ? [
+    ['Moyenne', a.avg, b.avg, 2, 1], ['9 premières', a.f9, b.f9, 2, 1],
+    ['Réussite au double', a.coAttempts ? a.coPct : null, b.coAttempts ? b.coPct : null, 1, 1, '%', `${a.coHits}/${a.coAttempts}`, `${b.coHits}/${b.coAttempts}`],
+    ['Meilleur finish', a.bestCheckout, b.bestCheckout, 0, 1], ['Meilleure manche', a.bestLeg || null, b.bestLeg || null, 0, -1, ' fl.'],
+    ['Meilleure volée', a.best, b.best, 0, 1], ['180', a.n180, b.n180, 0, 1], ['140+', a.n140, b.n140, 0, 1], ['100+', a.n100, b.n100, 0, 1], ['60+', a.n60, b.n60, 0, 1],
+    ['Fléchettes', a.darts, b.darts, 0, 0],
+  ] : [['Marques par volée', a.mpr, b.mpr, 2, 1], ['Fléchettes', a.darts, b.darts, 0, 0]];
+  return rows.map(([label, x, y, dec, dir, unit = '', sx = '', sy = '']) => {
+    const better = dir && x !== null && y !== null && x !== y ? ((x > y) === (dir > 0) ? 0 : 1) : -1;
+    const v = (n) => n === null || n === undefined ? '–' : fmt(n, dec) + unit;
+    return `<tr><td class="${better === 0 ? 'win' : ''}">${v(x)}${sx ? `<small>${sx}</small>` : ''}</td><th>${label}</th><td class="${better === 1 ? 'win' : ''}">${v(y)}${sy ? `<small>${sy}</small>` : ''}</td></tr>`;
+  }).join('');
+}
+
+// ---------- Tableau de score + saisie (commun local / en ligne) ----------
+// opts: getState() -> {cfg, events}, onEvent(ev), onUndo(), canInput(), onRematch?, onSaveMatch(st)
+export function gameView(opts) {
+  const root = h('<div class="gv"></div>');
+  let mode = localStorage.getItem('dd.input') === 'dart' ? 'dart' : 'visit';
+  let typed = '';
+  let mult = 1;
+  let ask = null; // question complémentaire après un total (finish / fléchettes au double)
+  let flash = '';
+
+  const send = (ev) => { typed = ''; ask = null; mult = 1; flash = ''; opts.onEvent(ev); };
+
+  function submitVisit(st, v) {
+    const { cfg } = st;
+    if (!Number.isInteger(v) || v < 0 || v > 180 || IMPOSSIBLE.has(v)) { flash = `${v} est impossible en 3 fléchettes`; typed = ''; render(); return; }
+    const rem = st.leg.remaining[st.current];
+    const after = rem - v;
+    if (!cfg.doubleOut) { send({ t: 'tot', v, d: after === 0 ? 3 : 3, dd: 0 }); return; }
+    const canFinish = rem <= 170 && !!checkout(rem, 3);
+    if (after === 0 && canFinish) {
+      const ds = [1, 2, 3].filter((k) => checkout(rem, k));
+      const askDd = (d) => d === 1 ? send({ t: 'tot', v, d, dd: 1 }) : (ask = { title: 'Fléchettes tentées au double', opts: Array.from({ length: d }, (_, i) => i + 1), pick: (dd) => send({ t: 'tot', v, d, dd }) }, render());
+      if (ds.length === 1) askDd(ds[0]);
+      else { ask = { title: 'Finish en combien de fléchettes ?', opts: ds, pick: askDd }; render(); }
+      return;
+    }
+    if (canFinish && (after <= 50)) { ask = { title: 'Fléchettes tentées au double', opts: [0, 1, 2, 3], pick: (dd) => send({ t: 'tot', v, d: 3, dd }) }; render(); return; }
+    send({ t: 'tot', v, d: 3, dd: 0 });
+  }
+
+  // Clavier : chiffres, Entrée, Retour arrière
+  const onKey = (e) => {
+    if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; }
+    if (e.target.closest?.('input, textarea')) return;
+    const st = lastSt; if (!st || st.winner !== null || !opts.canInput()) return;
+    if (st.cfg.mode !== '501' || mode !== 'visit' || ask) return;
+    if (/^[0-9]$/.test(e.key) && typed.length < 3) { typed += e.key; flash = ''; render(); }
+    else if (e.key === 'Backspace') { typed = typed.slice(0, -1); render(); }
+    else if (e.key === 'Enter' && typed) submitVisit(st, +typed);
+    else return;
+    e.preventDefault();
+  };
+  document.addEventListener('keydown', onKey);
+  let lastSt = null;
+
+  function board(st) {
+    const { cfg, leg } = st;
+    const playing = st.winner === null;
+    return `<div class="board">${[0, 1].map((p) => {
+      const s = summarize(st, p);
+      const active = playing && p === st.current;
+      const pips = Array.from({ length: cfg.legsToWin }, (_, i) => `<i class="${i < st.legsWon[p] ? 'on' : ''}"></i>`).join('');
+      const lastTurn = [...leg.turns].reverse().find((t) => t.player === p);
+      let main, sub, extra = '';
+      if (cfg.mode === '501') {
+        const rem = leg.remaining[p];
+        main = rem;
+        sub = `<span>Moy. <b>${fmt(s.avg, 1)}</b></span><span>Fl. <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span><span>Dernière <b>${lastTurn ? (lastTurn.bust ? 'Bust' : lastTurn.score) : '–'}</b></span>`;
+        const co = active && cfg.doubleOut ? checkout(rem, 3 - leg.turn.length) : (active && !cfg.doubleOut ? null : null);
+        extra = `<div class="route">${co ? co.map((d) => `<span>${dartLabel(d)}</span>`).join('') : ''}</div>`;
+      } else {
+        main = leg.points[p];
+        sub = `<span>MPR <b>${fmt(s.mpr, 2)}</b></span><span>Fl. <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span>`;
+      }
+      const turn = active && leg.turn.length ? `<div class="turn">${[0, 1, 2].map((i) => `<span class="${leg.turn[i] ? 'f' : ''}">${leg.turn[i] ? dartLabel(leg.turn[i]) : ''}</span>`).join('')}</div>` : '<div class="turn"></div>';
+      return `<div class="pl ${active ? 'active' : ''} ${st.winner === p ? 'won' : ''}">
+        <div class="pl-top"><span class="pl-name">${esc(cfg.names[p])}</span><span class="pips" title="Manches gagnées">${pips}</span></div>
+        <div class="pl-score">${main}</div>
+        <div class="pl-sub">${sub}</div>
+        ${turn}${extra}
+      </div>`;
+    }).join('')}</div>`;
+  }
+
+  function cricketTable(st) {
+    const { leg } = st;
+    return `<table class="cricket">${CRICKET_NUMS.map((n) => {
+      const c0 = leg.marks[0][n] >= 3, c1 = leg.marks[1][n] >= 3;
+      return `<tr class="${c0 && c1 ? 'dead' : ''}"><td>${mark(leg.marks[0][n])}</td><th>${n === 25 ? 'Bull' : n}</th><td>${mark(leg.marks[1][n])}</td></tr>`;
+    }).join('')}</table>`;
+  }
+
+  function sheet(st) {
+    // Feuille de match de la manche en cours : score de chaque volée et reste
+    const { cfg, leg } = st;
+    if (cfg.mode !== '501') return '';
+    const rows = [[], []];
+    const rem = [cfg.startScore, cfg.startScore];
+    for (const t of leg.turns) { rem[t.player] -= t.score; rows[t.player].push({ s: t.bust ? 'Bust' : t.score, r: rem[t.player] }); }
+    const n = Math.max(rows[0].length, rows[1].length);
+    if (!n) return '';
+    let html = '';
+    for (let i = n - 1; i >= Math.max(0, n - 6); i--) {
+      const a = rows[0][i], b = rows[1][i];
+      html += `<tr><td>${a ? a.s : ''}</td><td class="r">${a ? a.r : ''}</td><th>${(i + 1) * 3}</th><td class="r">${b ? b.r : ''}</td><td>${b ? b.s : ''}</td></tr>`;
+    }
+    return `<table class="sheet"><thead><tr><th class="l" colspan="2">${esc(cfg.names[0])}</th><th>Fl.</th><th class="r2" colspan="2">${esc(cfg.names[1])}</th></tr></thead><tbody>${html}</tbody></table>`;
+  }
+
+  function inputArea(st) {
+    const { cfg, leg } = st;
+    const can = opts.canInput();
+    const dis = can ? '' : 'disabled';
+    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}Annuler</button>`;
+    if (ask) {
+      return `<div class="ask"><div class="ask-t">${ask.title}</div><div class="ask-o">${ask.opts.map((o) => `<button data-ask="${o}">${o}</button>`).join('')}</div><button class="ghost" id="askcancel">Retour</button></div>`;
+    }
+    const switcher = cfg.mode === '501' ? `<div class="seg small" id="modesw"><button data-v="visit" class="${mode === 'visit' ? 'on' : ''}">Score de la volée</button><button data-v="dart" class="${mode === 'dart' ? 'on' : ''}">Fléchette par fléchette</button></div>` : '';
+    if (cfg.mode === '501' && mode === 'visit') {
+      return `${switcher}
+        <div class="entry"><span class="entry-v ${typed ? '' : 'ph'}">${typed || 'Score'}</span><span class="entry-msg">${esc(flash)}</span></div>
+        <div class="quick">${QUICK.map((q) => `<button data-q="${q}" ${dis}>${q}</button>`).join('')}</div>
+        <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<button data-k="${k}" ${dis}>${k}</button>`).join('')}<button data-k="del" ${dis}>${icon.del}</button><button data-k="0" ${dis}>0</button><button data-k="ok" class="ok" ${dis || (typed ? '' : 'disabled')}>OK</button></div>
+        <div class="row-actions">${undoBtn}<span class="hint">Clavier : chiffres puis Entrée</span></div>`;
+    }
+    const nums = cfg.mode === '501' ? Array.from({ length: 20 }, (_, i) => i + 1) : [20, 19, 18, 17, 16, 15];
+    return `${switcher}
+      <div class="mult">${[1, 2, 3].map((m) => `<button data-m="${m}" class="${mult === m ? 'on' : ''} m${m}" ${dis}>${['Simple', 'Double', 'Triple'][m - 1]}</button>`).join('')}</div>
+      <div class="pad ${cfg.mode === 'cricket' ? 'cr' : ''}">${nums.map((n) => `<button data-s="${n}" ${dis}>${n}</button>`).join('')}<button data-s="25" ${dis || (mult === 3 ? 'disabled' : '')}>${mult === 2 ? 'Bull' : '25'}</button><button data-s="0" class="miss" ${dis}>Raté</button></div>
+      <div class="row-actions">${undoBtn}<button class="ghost" id="next" ${!can || !leg.turn.length ? 'disabled' : ''}>Valider la volée</button></div>`;
+  }
+
+  function endPanel(st) {
+    const { cfg } = st;
+    const w = st.winner;
+    const a = summarize(st, 0), b = summarize(st, 1);
+    return `<div class="end">
+      <div class="end-head"><span class="lbl">Match terminé</span><div class="end-title">${esc(cfg.names[w])} gagne</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>
+      <table class="cmp">${statRows(cfg, a, b)}</table>
+      <div class="row-actions">${opts.onRematch ? '<button class="primary" id="rematch">Revanche</button>' : '<span class="hint">L’hôte peut lancer la revanche</span>'}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}Annuler la dernière saisie</button></div>
+    </div>`;
+  }
+
+  function render() {
+    const { cfg, events } = opts.getState();
+    if (!cfg) { root.innerHTML = '<div class="empty">En attente du lancement du match…</div>'; return; }
+    const st = compute(cfg, events);
+    lastSt = st;
+    if (st.winner !== null) opts.onSaveMatch?.(st);
+    const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · double out' : '')}</span><span>Premier à ${cfg.legsToWin}</span><span>Manche ${st.legs.length}</span></div>`;
+    root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
+      ${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>${sheet(st)}`}`;
+    wire(st);
+  }
+
+  function wire(st) {
+    const $ = (s) => root.querySelector(s);
+    $('#undo')?.addEventListener('click', () => { ask = null; typed = ''; opts.onUndo(); });
+    $('#rematch')?.addEventListener('click', () => opts.onRematch());
+    $('#next')?.addEventListener('click', () => send({ t: 'n' }));
+    $('#askcancel')?.addEventListener('click', () => { ask = null; render(); });
+    root.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => ask.pick(+b.dataset.ask));
+    $('#modesw')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.v; localStorage.setItem('dd.input', mode); render(); });
+    root.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => submitVisit(st, +b.dataset.q));
+    root.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.k;
+      if (k === 'del') typed = typed.slice(0, -1);
+      else if (k === 'ok') { if (typed) submitVisit(st, +typed); return; }
+      else if (typed.length < 3) typed += k;
+      flash = ''; render();
+    });
+    root.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { mult = mult === +b.dataset.m ? 1 : +b.dataset.m; render(); });
+    root.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { const s = +b.dataset.s; send({ t: 'd', s, m: s === 0 ? 1 : mult }); });
+  }
+
+  render();
+  return { el: root, render };
+}
+
+export { onDouble };

@@ -119,7 +119,7 @@ async function secureNode(secret, myKey, allowed, onStatus) {
       }
       const good = msg.id === c.peer && remoteFp(c) === msg.fp
         && await crypto.subtle.verify('HMAC', key, fromHex(msg.mac), enc.encode(c.peer + '|' + msg.fp));
-      if (!good) { onStatus?.('⚠️ Connexion refusée : appareil non authentifié'); c.close(); return; }
+      if (!good) { onStatus?.('Connexion refusée : appareil non authentifié'); c.close(); return; }
       c.__ok = true;
       verified[c.peer] = msg.fp;
       waiters.splice(0).forEach((w) => w());
@@ -138,7 +138,7 @@ async function secureNode(secret, myKey, allowed, onStatus) {
   });
   // Pour un appel qu'on émet : on raccroche si le certificat de la réponse n'est pas le bon.
   const guardOutgoing = (call) => {
-    const check = () => { if (call.peerConnection?.remoteDescription && !callOk(call)) { onStatus?.('⚠️ Appel vidéo coupé : certificat inattendu'); call.close(); } };
+    const check = () => { if (call.peerConnection?.remoteDescription && !callOk(call)) { onStatus?.('Appel vidéo coupé : certificat inattendu'); call.close(); } };
     call.peerConnection?.addEventListener('signalingstatechange', check);
     call.on('stream', check);
   };
@@ -173,7 +173,7 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
   me.on('call', async (call) => {
     if (!n.isAllowed(call.peer)) { call.close(); return; }
     // On attend que l'appareil se soit authentifié sur le canal de données, puis on compare les certificats.
-    if (!(await n.whenVerified(call.peer)) || !n.callOk(call)) { onStatus?.('⚠️ Appel vidéo refusé : appareil non authentifié'); call.close(); return; }
+    if (!(await n.whenVerified(call.peer)) || !n.callOk(call)) { onStatus?.('Appel vidéo refusé : appareil non authentifié'); call.close(); return; }
     const k = keyOf[call.peer];
     if (approve && k[0] !== slot && !(await approve(k))) { call.close(); return; }
     const kind = k.endsWith('cam') ? (k[0] === slot ? 'myBoard' : 'oppBoard') : 'oppFace';
@@ -234,7 +234,7 @@ export async function startCamera({ secret, slot, stream, onStatus }) {
         calls[s] = call;
       }
       const ok = calls[s]?.peerConnection?.connectionState === 'connected' && n.callOk(calls[s]);
-      st.push(`${s === slot ? 'mon ordi' : 'ordi adverse'} : ${ok ? '✅🔒' : '⏳'}`);
+      st.push(`${s === slot ? 'Mon ordi' : 'Ordi adverse'} : ${ok ? 'connecté, vérifié' : 'en attente'}`);
     }
     onStatus?.(st.join(' · ') + (lastMsg.startsWith('⚠️') ? ' · ' + lastMsg : ''));
   };

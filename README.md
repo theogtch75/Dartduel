@@ -5,12 +5,15 @@ Appli web pour jouer aux fléchettes 1 contre 1 en ligne (ou en local).
 - Ordi : webcam + micro (visage et voix de l'adversaire), tableau des scores, saisie des fléchettes.
 - iPhone près de la cible : scanne le QR code affiché sur l'ordi, il envoie la vidéo de la cible aux deux ordis.
 - Modes : 501 / 301 (double out), Cricket. Match en N manches gagnantes (3 par défaut).
+- Saisie au choix : score de la volée (pavé + scores rapides) ou fléchette par fléchette. Propositions de finish.
+- Stats : moyenne, 9 premières, réussite au double, meilleur finish, meilleure manche, 180/140+/100+/60+.
 - Stats enregistrées dans le navigateur de chaque ordi.
 
 ## Technique
 - Site statique (HTML/JS, aucune compilation). Vidéo/voix/données en WebRTC pair-à-pair via PeerJS
   (serveur de mise en relation public et gratuit 0.peerjs.com, relais TURN PeerJS si besoin).
 - L'ordi qui crée la salle (A) est l'arbitre : il garde la liste des fléchettes et la renvoie à B.
+- `ui.js` : tableau de score, saisie, fin de match. Polices Barlow auto-hébergées (`fonts/`).
 - `game.js` : moteur de jeu pur, recalculé à partir de la liste des fléchettes (annuler = retirer la dernière).
 - Comptage auto futur : il suffira de produire les mêmes événements, via `window.dartInput(20, 3)` (triple 20).
 
