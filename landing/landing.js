@@ -118,9 +118,21 @@ export function mountLanding(root) {
     return out.set(r.left - c.left, c.bottom - r.bottom, r.width, r.height); // WebGL viewport: origin bottom-left
   };
   const f1 = q('.f1'), f2 = q('.f2');
+  // Camera from the animated state, framed for the viewport's shape.
+  const placeCam = (w, h) => {
+    if (w < h) {
+      // Portrait (phones): board centred in the upper half, pulled back to fit the narrow frame; text sits below.
+      const k = Math.min(2.2, Math.pow(h / w, 0.85));
+      look.set(st.lx * 0.1, st.ly - 0.9, st.lz);
+      camera.position.set(look.x + (st.cx - st.lx) * k, look.y + (st.cy - st.ly) * k, look.z + (st.cz - st.lz) * k);
+    } else {
+      look.set(st.lx, st.ly, st.lz);
+      camera.position.set(st.cx, st.cy, st.cz);
+    }
+    camera.lookAt(look);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  };
   const draw = () => {
-    camera.position.set(st.cx, st.cy, st.cz);
-    camera.lookAt(look.set(st.lx, st.ly, st.lz));
     camera.fov = st.fov;
     spot.intensity = st.light;
     s.setRoom(st.env);
@@ -130,7 +142,7 @@ export function mountLanding(root) {
     renderer.setScissorTest(true);
     renderer.setViewport(full); renderer.setScissor(full);
     if (st.split <= 0) {
-      camera.aspect = full.z / full.w; camera.updateProjectionMatrix();
+      placeCam(full.z, full.w);
       renderer.render(scene, camera);
     } else {
       renderer.clear();
@@ -138,7 +150,7 @@ export function mountLanding(root) {
       domRect(f1, rect);
       rect.set(full.x + (rect.x - full.x) * k, full.y + (rect.y - full.y) * k, full.z + (rect.z - full.z) * k, full.w + (rect.w - full.w) * k);
       renderer.setViewport(rect); renderer.setScissor(rect);
-      camera.aspect = rect.z / rect.w; camera.updateProjectionMatrix();
+      placeCam(rect.z, rect.w);
       renderer.render(scene, camera);
       // Opponent feed "switches on" with a wipe; their board carries their darts, not ours.
       domRect(f2, rect);
@@ -159,6 +171,7 @@ export function mountLanding(root) {
   const tl = gsap.timeline({ defaults: { ease: 'none' }, onUpdate: () => { dirty = true; } });
   const wobble = (i) => () => {
     if (tl.scrollTrigger?.direction === -1) return;
+    if (reduce) return;
     gsap.fromTo(st.w, { [i]: 1 }, { [i]: 0, duration: 0.7, ease: 'power2.out' });
   };
   const show = (el, at, dur = 0.3) => tl.fromTo(el, { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: dur, immediateRender: false }, at);
@@ -201,6 +214,7 @@ export function mountLanding(root) {
     tl.fromTo(coTags[i], { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, immediateRender: false }, t);
     t += 0.25;
   });
+  const coDone = t;
   // 5. Leg stats, then the way into the menu.
   t += 0.3;
   hide(q('.ld-l4'), t, 0.3);
@@ -212,6 +226,7 @@ export function mountLanding(root) {
   });
   tl.to({}, { duration: 0.6 });
 
+  const skip = document.getElementById('skip');
   let lenis = null;
   if (!reduce) {
     lenis = new Lenis({ lerp: 0.12 });
@@ -226,11 +241,41 @@ export function mountLanding(root) {
       const sec = Math.floor(Date.now() / 1000);
       if (sec !== lastSec) { lastSec = sec; const txt = new Date().toTimeString().slice(0, 8); times.forEach((e) => { e.textContent = txt; }); }
     }
-    if (dirty || st.w.some((v) => v > 0)) draw();
+    if (onScreen && (dirty || st.w.some((v) => v > 0))) {
+      draw();
+      // Adaptive resolution: if continuous redraws run well under 60 fps, step the pixel ratio down (2 -> 1.5 -> 1.25 -> 1).
+      const now = performance.now();
+      if (now - lastDraw < 100) { acc += now - lastDraw; n++; }
+      lastDraw = now;
+      if (n >= 45) {
+        const pr = renderer.getPixelRatio();
+        if (acc / n > 21 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr > 1.5 ? 1.5 : pr - 0.25)); s.resize(); dirty = true; }
+        acc = 0; n = 0;
+      }
+    }
   };
+  let lastDraw = 0, acc = 0, n = 0;
   gsap.ticker.add(raf);
   gsap.ticker.lagSmoothing(0);
-  ScrollTrigger.create({ trigger: q('.ld-track'), start: 'top top', end: 'bottom bottom', scrub: reduce ? false : true, animation: tl });
+  let trig;
+  if (!reduce) trig = ScrollTrigger.create({ trigger: q('.ld-track'), start: 'top top', end: 'bottom bottom', scrub: true, animation: tl });
+  else {
+    // Reduced motion: no scrubbing. Each fifth of the track shows one section in its settled state, switched instantly.
+    const settle = [1.05, 3.2, 4.9, coDone, tl.duration()].map((x) => x / tl.duration());
+    tl.pause();
+    let cur = -1;
+    const pick = (p) => { const i = Math.min(4, Math.floor(p * 5)); if (i !== cur) { cur = i; tl.progress(settle[i]); dirty = true; } };
+    trig = ScrollTrigger.create({ trigger: q('.ld-track'), start: 'top top', end: 'bottom bottom', onUpdate: (self) => pick(self.progress), onRefresh: (self) => pick(self.progress) });
+    pick(0);
+  }
+  // Nothing to draw while the landing is off screen (menu, stats): skip rendering entirely.
+  let onScreen = true;
+  const io = new IntersectionObserver(([e]) => {
+    onScreen = e.isIntersecting;
+    if (skip) skip.hidden = !e.isIntersecting;
+    if (onScreen) dirty = true;
+  });
+  io.observe(q('.ld-stage'));
 
   const ro = new ResizeObserver(() => { s.resize(); dirty = true; });
   ro.observe(canvas);
@@ -243,14 +288,13 @@ export function mountLanding(root) {
     if (lenis) lenis.scrollTo(menu, { immediate: !smooth, duration: 1.2 }); else menu.scrollIntoView();
     document.getElementById('name')?.focus({ preventScroll: true });
   };
-  const skip = document.getElementById('skip');
   if (skip) skip.onclick = (e) => { e.preventDefault(); toMenu(false); };
   q('.ld-play').onclick = () => toMenu(true);
 
   // The home screen is replaced wholesale when a game starts: free everything as soon as we leave the DOM.
   const mo = new MutationObserver(() => {
     if (root.isConnected) return;
-    mo.disconnect(); ro.disconnect();
+    mo.disconnect(); ro.disconnect(); io.disconnect();
     gsap.ticker.remove(raf);
     ScrollTrigger.getAll().forEach((tr) => tr.kill());
     tl.kill(); gsap.killTweensOf([st, st.d, st.w]);
@@ -258,6 +302,6 @@ export function mountLanding(root) {
     s.dispose();
   });
   mo.observe(document.getElementById('app'), { childList: true });
-  if (location.hostname === 'localhost') window.__ld = { s, st, tl, draw }; // dev only: inspect the scene from tests
+  if (location.hostname === 'localhost') window.__ld = { s, st, tl, draw, trig }; // dev only: inspect the scene from tests
   return s;
 }

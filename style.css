@@ -328,3 +328,16 @@ body.nobg .bg { display: none; }
 .opp td.n b { color: var(--text); font-weight: 600; }
 .opp .tag + .tag { margin-left: 4px; }
 .ld-on .ld-visits li, .ld-on .ld-visits .co i { visibility: hidden; opacity: 0; }
+
+@media (max-width: 767px) {
+  .ld-track { height: 760vh; }
+  .ld-layer { left: 20px; right: 20px; bottom: 28px; max-width: none; }
+  .ld-feeds { top: 64px; height: auto; bottom: 30vh; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 10px; left: 14px; right: 14px; }
+  .ld-l3 .ld-cap { top: auto; bottom: 28px; left: 20px; right: 20px; }
+  .ld-l4 { top: auto; bottom: 28px; transform: none; }
+  .ld-rem { font-size: 88px; }
+  .ld-visits { font-size: 15px; width: 100%; max-width: 320px; }
+  .ld-stats { gap: 16px 36px; }
+  .ld-stats dd { font-size: 40px; }
+  .ld-stage::after { box-shadow: inset 0 0 14vmax rgba(0, 0, 0, .7); }
+}
