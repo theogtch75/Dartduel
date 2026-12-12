@@ -1,6 +1,7 @@
 import { newConfig, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
 import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
 import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
+import { t, lang, setLang, locale } from './i18n.js';
 
 const $app = document.getElementById('app');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
@@ -64,13 +65,13 @@ function opponents(me) {
   }
   const rows = Object.entries(opp).sort((a, b) => b[1].last - a[1].last).map(([n, r]) => `<tr data-o="${esc(n)}">
     <td class="nm">${esc(n)}</td>
-    <td>${r.local ? '<span class="tag">local</span>' : ''}${r.online ? '<span class="tag">online</span>' : ''}</td>
-    <td class="n">${r.n} match${r.n > 1 ? 'es' : ''}</td>
-    <td class="res ${r.w >= r.l ? 'w' : 'l'}">${r.w} W – ${r.l} L</td>
-    <td class="n">your avg <b>${r.myD ? fmt(r.myP / r.myD * 3, 1) : '–'}</b></td>
-    <td class="n">their avg <b>${r.thD ? fmt(r.thP / r.thD * 3, 1) : '–'}</b></td>
+    <td>${r.local ? `<span class="tag">${t('local')}</span>` : ''}${r.online ? `<span class="tag">${t('online')}</span>` : ''}</td>
+    <td class="n">${r.n > 1 ? t('{n} matches', { n: r.n }) : t('1 match')}</td>
+    <td class="res ${r.w >= r.l ? 'w' : 'l'}">${r.w} ${t('W')} – ${r.l} ${t('L')}</td>
+    <td class="n">${t('your avg')} <b>${r.myD ? fmt(r.myP / r.myD * 3, 1) : '–'}</b></td>
+    <td class="n">${t('their avg')} <b>${r.thD ? fmt(r.thP / r.thD * 3, 1) : '–'}</b></td>
   </tr>`).join('');
-  return rows ? `<table class="hist opp">${rows}</table><p class="note">Click an opponent to see all their stats.</p>` : '<div class="empty">No opponents yet.</div>';
+  return rows ? `<table class="hist opp">${rows}</table>` : `<div class="empty">${t('No opponents yet.')}</div>`;
 }
 
 function statsPage(selected) {
@@ -79,42 +80,42 @@ function statsPage(selected) {
   const me = selected && names.includes(selected) ? selected : (names.includes(store.name) ? store.name : names[0]);
   $app.innerHTML = '';
   const el = h(`<div class="page wide">
-    <header class="topbar"><button class="ghost" id="back">${icon.back}Home</button><h2>Stats</h2><span></span></header>
+    <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Stats')}</h2><span></span></header>
     <div id="body"></div>
   </div>`);
   el.querySelector('#back').onclick = home;
   const body = el.querySelector('#body');
-  if (!me) { body.innerHTML = '<div class="empty">No finished matches yet. Your stats will appear after your first game.</div>'; $app.append(el); return; }
+  if (!me) { body.innerHTML = `<div class="empty">${t('No matches yet.')}</div>`; $app.append(el); return; }
   const a = aggregate(me);
   const x = a.x01;
   const tile = (label, value, note = '') => `<div class="tile"><span class="lbl">${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
   const hist = store.matches.filter((m) => m.names.includes(me)).reverse().slice(0, 40).map((m) => {
     const i = m.names.indexOf(me), o = 1 - i, s = m.stats[i] || {};
     const won = m.winner === i;
-    return `<tr><td class="d">${new Date(m.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ' <span class="tag">online</span>' : ''}</td><td>vs ${esc(m.names[o])}</td><td class="res ${won ? 'w' : 'l'}">${won ? 'W' : 'L'} ${m.legsWon[i]}–${m.legsWon[o]}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' avg'}</td></tr>`;
+    return `<tr><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ` <span class="tag">${t('online')}</span>` : ''}</td><td>${t('vs')} ${esc(m.names[o])}</td><td class="res ${won ? 'w' : 'l'}">${won ? t('W') : t('L')} ${m.legsWon[i]}–${m.legsWon[o]}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`;
   }).join('');
   body.innerHTML = `
     <div class="chips">${names.map((n) => `<button data-n="${esc(n)}" class="${n === me ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
-    <div class="tiles">
-      ${tile('Matches', a.matches, `${a.wins} won · ${a.matches ? Math.round(a.wins / a.matches * 100) : 0}%`)}
-      ${tile('501 average', x.darts ? fmt(x.points / x.darts * 3, 2) : '–', 'per 3 darts')}
-      ${tile('First 9 average', x.f9d ? fmt(x.f9p / x.f9d * 3, 2) : '–', 'first 3 visits of each leg')}
-      ${tile('Checkout %', x.coA ? fmt(x.coH / x.coA * 100, 1) + '%' : '–', `${x.coH} of ${x.coA}`)}
-      ${tile('Best checkout', x.bestCo || '–')}
-      ${tile('Best leg', x.bestLeg ? x.bestLeg + ' darts' : '–', x.legDarts.length ? `avg ${fmt(x.legDarts.reduce((p, q) => p + q, 0) / x.legDarts.length, 1)} darts` : '')}
-      ${tile('Highest score', x.best || '–')}
+    <div class="tiles chalk">
+      ${tile(t('Matches'), a.matches, t('{w} won · {p}%', { w: a.wins, p: a.matches ? Math.round(a.wins / a.matches * 100) : 0 }))}
+      ${tile(t('501 average'), x.darts ? fmt(x.points / x.darts * 3, 2) : '–')}
+      ${tile(t('First 9 average'), x.f9d ? fmt(x.f9p / x.f9d * 3, 2) : '–')}
+      ${tile('Checkout %', x.coA ? fmt(x.coH / x.coA * 100, 1) + '%' : '–', t('{h} of {a}', { h: x.coH, a: x.coA }))}
+      ${tile(t('Best checkout'), x.bestCo || '–')}
+      ${tile(t('Best leg'), x.bestLeg ? t('{n} darts', { n: x.bestLeg }) : '–', x.legDarts.length ? t('avg {x} darts', { x: fmt(x.legDarts.reduce((p, q) => p + q, 0) / x.legDarts.length, 1) }) : '')}
+      ${tile(t('Highest score'), x.best || '–')}
       ${tile('180', x.n180, `140+ ${x.n140} · 100+ ${x.n100} · 60+ ${x.n60}`)}
-      ${tile('Cricket', a.cr.darts ? fmt(a.cr.marks / a.cr.darts * 3, 2) : '–', 'marks per round')}
+      ${tile(t('Cricket MPR'), a.cr.darts ? fmt(a.cr.marks / a.cr.darts * 3, 2) : '–')}
     </div>
-    <h3 class="sec">${esc(me)}’s opponents</h3>
+    <h3 class="sec">${t('Opponents')}</h3>
     ${opponents(me)}
-    <h3 class="sec">Recent matches</h3>
+    <h3 class="sec">${t('Recent matches')}</h3>
     <table class="hist">${hist}</table>
-    <p class="note">Stats are saved in this browser, on this computer.</p>
-    <button class="ghost danger" id="clear">Clear history</button>`;
+    <p class="note">${t('Saved on this device only.')}</p>
+    <button class="ghost danger" id="clear">${t('Clear history')}</button>`;
   body.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => statsPage(b.dataset.n));
   body.querySelectorAll('[data-o]').forEach((r) => r.onclick = () => statsPage(r.dataset.o));
-  body.querySelector('#clear').onclick = () => { if (confirm('Delete all stats on this computer?')) { store.matches = []; statsPage(); } };
+  body.querySelector('#clear').onclick = () => { if (confirm(t('Delete all stats on this device?'))) { store.matches = []; statsPage(); } };
   $app.append(el);
 }
 
@@ -133,10 +134,10 @@ function localGame() {
   setBg(true);
   $app.innerHTML = '';
   const el = h(`<div class="page">
-    <header class="topbar"><button class="ghost" id="back">${icon.back}Home</button><h2>Local game</h2><span></span></header>
+    <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Local')}</h2><span></span></header>
     <div class="card">
-      <div class="two"><label class="field"><span class="lbl">Player 1</span><input id="n1" value="${esc(store.name)}" placeholder="Player 1" maxlength="20"></label>
-      <label class="field"><span class="lbl">Player 2</span><input id="n2" placeholder="Player 2" maxlength="20"></label></div>
+      <div class="two"><label class="field"><span class="lbl">${t('Player 1')}</span><input id="n1" value="${esc(store.name)}" placeholder="${t('Player 1')}" maxlength="20"></label>
+      <label class="field"><span class="lbl">${t('Player 2')}</span><input id="n2" placeholder="${t('Player 2')}" maxlength="20"></label></div>
       ${setupForm()}
       <button class="primary block" id="go">Start match</button>
     </div>
@@ -144,7 +145,7 @@ function localGame() {
   wireSegs(el);
   el.querySelector('#back').onclick = home;
   el.querySelector('#go').onclick = () => {
-    const names = [cleanName(el.querySelector('#n1').value, 'Player 1'), cleanName(el.querySelector('#n2').value, 'Player 2')];
+    const names = [cleanName(el.querySelector('#n1').value, t('Player 1')), cleanName(el.querySelector('#n2').value, t('Player 2'))];
     const state = { cfg: readSetup(el, names), events: [] };
     localStorage.setItem('dd.local', JSON.stringify(state));
     playLocal(state);
@@ -155,7 +156,7 @@ function playLocal(state) {
   setBg('calm');
   state.cfg = cleanConfig(state.cfg); state.events = cleanEvents(state.events);
   $app.innerHTML = '';
-  const page = h(`<div class="page game"><header class="topbar"><button class="ghost" id="back">${icon.back}Home</button><span class="brand-s">DartDuel</span><span></span></header></div>`);
+  const page = h(`<div class="page game"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></div>`);
   const persist = () => localStorage.setItem('dd.local', JSON.stringify(state));
   const push = (ev) => { state.events.push(ev); persist(); gv.render(); };
   const gv = gameView({
@@ -177,8 +178,8 @@ function playLocal(state) {
 async function onlineGame(room, link, slot) {
   setBg(false);
   const isHost = slot === 'A';
-  const myName = cleanName(store.name, isHost ? 'Player 1' : 'Player 2');
-  const state = { cfg: null, events: [], names: isHost ? [myName, 'Opponent'] : ['Host', myName] };
+  const myName = cleanName(store.name, isHost ? t('Player 1') : t('Player 2'));
+  const state = { cfg: null, events: [], names: isHost ? [myName, t('Opponent')] : [t('Host'), myName] };
   if (isHost) { try { const saved = JSON.parse(sessionStorage.getItem('dd.host.' + room) || 'null'); if (saved) { state.cfg = cleanConfig(saved.cfg); state.events = cleanEvents(saved.events); state.names = [cleanName(saved.names?.[0]), cleanName(saved.names?.[1])]; } } catch {} }
   // Le QR du téléphone contient directement la clé (il n'est affiché que sur ton propre écran).
   const camUrl = `${baseUrl}#k=${room}&s=${slot}&cam=1`;
@@ -186,26 +187,26 @@ async function onlineGame(room, link, slot) {
   $app.innerHTML = '';
   const el = h(`<div class="online">
     <section class="stage">
-      <div class="vbox board focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">Opponent’s board</span><span class="vempty">Your opponent’s board will show up here</span></div>
-      <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">My board</span><span class="vempty">Scan the QR code with your iPhone</span></div>
-      <div class="vbox face"><video id="oppFace" autoplay playsinline></video><span class="vl">Opponent</span></div>
-      <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">Me</span></div>
+      <div class="vbox board focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
+      <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">${t('My board')}</span><span class="vempty">${t('Scan the QR with your iPhone')}</span></div>
+      <div class="vbox face"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
+      <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
     </section>
     <aside class="side">
-      <header class="topbar"><button class="ghost" id="back">${icon.back}Leave</button><span class="conn" id="conn"><i></i><span>Connecting…</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="Turn sound on">${icon.sound}</button><button class="ghost icon" id="mic" title="Mute mic">${icon.mic}</button></span></header>
-      <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>Private room · invite and phone</span></summary>
-        <div class="qrrow"><div class="qr"><img alt="Phone QR code" src="${qrImg(camUrl)}"></div><div><b>Your iPhone</b><p>Scan this code with the camera of the iPhone placed next to your board. Don’t show it to anyone: it gives access to the room.</p></div></div>
-        ${isHost ? `<div class="invite"><b>Your opponent</b><p>Send them this link, and give them the password another way (say it out loud).</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">Copy</button></div></div>` : ''}
+      <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button></span></header>
+      <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>${t('Phone and invite')}</span></summary>
+        <div class="qrrow"><div class="qr"><img alt="${t('Phone QR code')}" src="${qrImg(camUrl)}"></div><div><ol class="steps"><li>${t('Scan this QR with the iPhone camera')}</li><li>${t('Stand the iPhone next to your board')}</li><li>${t('Put headphones on (no echo)')}</li></ol><p class="warnq">${icon.lock}${t('Keep this QR private: it opens the room.')}</p></div></div>
+        ${isHost ? `<div class="invite"><b>${t('Opponent')}</b><p>${t('Send this link. Give the password another way.')}</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">${t('Copy')}</button></div></div>` : ''}
       </details>
       <div id="approve"></div>
-      ${isHost ? `<details class="card fold" id="matchsetup" ${state.cfg ? '' : 'open'}><summary><span>New match</span></summary>${setupForm({ p1: state.names[0], p2: 'Opponent' })}<button class="primary block" id="go">Start match</button></details>` : ''}
+      ${isHost ? `<details class="card fold" id="matchsetup" ${state.cfg ? '' : 'open'}><summary><span>${t('New match')}</span></summary>${setupForm({ p1: state.names[0], p2: t('Opponent') })}<button class="primary block" id="go">${t('Start match')}</button></details>` : ''}
       <div id="gv"></div>
     </aside>
   </div>`);
   $app.append(el);
   wireSegs(el);
   el.querySelector('#back').onclick = () => { location.href = baseUrl; };
-  el.querySelector('#copy')?.addEventListener('click', (e) => { navigator.clipboard?.writeText(joinUrl); e.target.textContent = 'Copied'; });
+  el.querySelector('#copy')?.addEventListener('click', (e) => { navigator.clipboard?.writeText(joinUrl); e.target.textContent = t('Copied'); });
 
   const connEl = el.querySelector('#conn');
   const setConn = (s, text) => { connEl.dataset.s = s; connEl.querySelector('span').textContent = text; };
@@ -218,7 +219,7 @@ async function onlineGame(room, link, slot) {
   }
   if (localStream) { el.querySelector('#myFace').srcObject = localStream; el.querySelector('#myFace').closest('.vbox').classList.add('live'); }
   const micBtn = el.querySelector('#mic');
-  const setMic = (on) => { localStream?.getAudioTracks().forEach((t) => t.enabled = on); micBtn.innerHTML = on ? icon.mic : icon.micOff; micBtn.classList.toggle('off', !on); micBtn.title = on ? 'Mute mic' : 'Unmute mic'; };
+  const setMic = (on) => { localStream?.getAudioTracks().forEach((t) => t.enabled = on); micBtn.innerHTML = on ? icon.mic : icon.micOff; micBtn.classList.toggle('off', !on); micBtn.title = on ? t('Mute mic') : t('Unmute mic'); };
   micBtn.onclick = () => setMic(!(localStream?.getAudioTracks()[0]?.enabled));
   if (!localStream?.getAudioTracks().length) micBtn.disabled = true;
 
@@ -237,9 +238,9 @@ async function onlineGame(room, link, slot) {
     const mine = st && st.winner === null && st.current === myIndex;
     el.querySelector('#myBoardBox').classList.toggle('focus', mine);
     el.querySelector('#oppBoardBox').classList.toggle('focus', !mine);
-    const oppName = st ? st.cfg.names[1 - myIndex] : 'Opponent';
-    el.querySelector('#myBoardBox .vl').textContent = mine ? 'My board · your throw' : 'My board';
-    el.querySelector('#oppBoardBox .vl').textContent = st && !mine && st.winner === null ? `${oppName}’s board · their throw` : (st ? `${oppName}’s board` : 'Opponent’s board');
+    const oppName = st ? st.cfg.names[1 - myIndex] : t('Opponent');
+    el.querySelector('#myBoardBox .vl').textContent = mine ? t('My board · your throw') : t('My board');
+    el.querySelector('#oppBoardBox .vl').textContent = st && !mine && st.winner === null ? t('{n}’s board · their throw', { n: oppName }) : (st ? t('{n}’s board', { n: oppName }) : t('Opponent’s board'));
   };
 
   let net;
@@ -260,7 +261,7 @@ async function onlineGame(room, link, slot) {
     if (approval === 'no') { net?.kick(); return; }
     if (approval !== 'pending') return;
     const box = el.querySelector('#approve');
-    box.innerHTML = `<div class="card alert"><p><b>${esc(name)}</b> wants to join. They have the link and the password.</p><div class="two"><button class="primary" id="ok">Accept</button><button class="ghost" id="ko">Decline</button></div></div>`;
+    box.innerHTML = `<div class="card alert"><p>${t('{name} wants to join.', { name: `<b>${esc(name)}</b>` })}</p><div class="two"><button class="primary" id="ok">${t('Accept')}</button><button class="ghost" id="ko">${t('Decline')}</button></div></div>`;
     box.querySelector('#ok').onclick = () => decide('yes');
     box.querySelector('#ko').onclick = () => decide('no');
   };
@@ -297,8 +298,8 @@ async function onlineGame(room, link, slot) {
       onVideo: showVideo,
       onStatus: (s) => setConn('warn', s),
       onConn: (ok) => {
-        if (ok) setConn('ok', isHost ? 'Opponent connected' : 'Connected · waiting for the host');
-        else setConn('wait', 'Waiting for opponent');
+        if (ok) setConn('ok', isHost ? t('Opponent connected') : t('Connected · waiting for the host'));
+        else setConn('wait', t('Waiting for opponent'));
         if (ok && !isHost) net?.send({ type: 'hello', name: myName });
         if (ok && isHost) broadcast();
         gv.render();
@@ -306,7 +307,7 @@ async function onlineGame(room, link, slot) {
       onData: (msg) => {
         if (isHost) {
           if (msg?.type === 'hello') {
-            const nm = cleanName(msg.name, 'Player 2');
+            const nm = cleanName(msg.name, t('Player 2'));
             if (approval === 'pending') { askApproval(nm); return; }
             if (approval !== 'yes') { net?.kick(); return; }
             state.names[1] = nm; if (state.cfg) state.cfg.names[1] = nm; gv.render(); broadcast();
@@ -314,16 +315,16 @@ async function onlineGame(room, link, slot) {
         } else if (msg?.type === 'state') {
           state.cfg = msg.cfg ? cleanConfig(msg.cfg) : null;
           state.events = cleanEvents(msg.events);
-          state.names = [cleanName(msg.names?.[0], 'Player 1'), cleanName(msg.names?.[1], 'Player 2')];
-          setConn('ok', 'Opponent connected');
+          state.names = [cleanName(msg.names?.[0], t('Player 1')), cleanName(msg.names?.[1], t('Player 2'))];
+          setConn('ok', t('Opponent connected'));
           gv.render();
         }
       },
     });
-    setConn('wait', 'Waiting for opponent');
-    if (!isHost) setTimeout(() => { if (!net.connected) setConn('warn', 'Host not found: check the link and the password'); }, 20000);
+    setConn('wait', t('Waiting for opponent'));
+    if (!isHost) setTimeout(() => { if (!net.connected) setConn('warn', t('Host not found: check the link and the password')); }, 20000);
   } catch (e) {
-    setConn('err', 'Server unreachable: ' + (e.type || e.message));
+    setConn('err', t('Server unreachable: ') + (e.type || e.message));
   }
 }
 
@@ -332,7 +333,7 @@ async function cameraMode(room, slot) { // room = clé dérivée
   setBg(false);
   $app.innerHTML = '';
   const el = h(`<div class="cam"><video autoplay playsinline muted></video>
-    <div class="cam-bar"><button class="ghost" id="sw">Switch lens</button><span id="st">Starting…</span></div></div>`);
+    <div class="cam-bar"><button class="ghost" id="sw">${t('Switch lens')}</button><span id="st">${t('Starting…')}</span></div></div>`);
   $app.append(el);
   const video = el.querySelector('video');
   const stEl = el.querySelector('#st');
@@ -343,7 +344,7 @@ async function cameraMode(room, slot) { // room = clé dérivée
     video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
   });
   let stream;
-  try { stream = await getStream(); } catch (e) { stEl.textContent = 'Camera blocked: ' + e.message; return; }
+  try { stream = await getStream(); } catch (e) { stEl.textContent = t('Camera blocked: ') + e.message; return; }
   video.srcObject = stream;
   try { devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); } catch {}
   const curId = stream.getVideoTracks()[0]?.getSettings().deviceId;
@@ -355,7 +356,7 @@ async function cameraMode(room, slot) { // room = clé dérivée
 
   let cam;
   try { cam = await startCamera({ secret: room, slot, stream, onStatus: (s) => stEl.textContent = s }); }
-  catch (e) { stEl.textContent = 'Server unreachable: ' + (e.type || e.message); }
+  catch (e) { stEl.textContent = t('Server unreachable: ') + (e.type || e.message); }
   el.querySelector('#sw').onclick = async () => {
     if (devices.length < 2) return;
     idx = (idx + 1) % devices.length;
@@ -367,6 +368,13 @@ async function cameraMode(room, slot) { // room = clé dérivée
 }
 
 // ---------- Accueil ----------
+// Ligne de résumé sous « Stats » : chiffres réels du joueur, rien si aucun match.
+function statsLine() {
+  const a = aggregate(store.name);
+  if (!a.matches) return t('View');
+  const x = a.x01;
+  return `<span class="mono">${t(a.matches > 1 ? '{n} matches' : '1 match', { n: a.matches })}${x.darts ? ` · ${t('avg')} ${fmt(x.points / x.darts * 3, 1)}` : ''}</span>`;
+}
 function home() {
   currentDartSink = null;
   const pendingJoin = validSecret(params.get('join')) ? params.get('join') : '';
@@ -375,42 +383,40 @@ function home() {
   const hasLocal = !!localStorage.getItem('dd.local');
   setBg(true);
   const el = h(`<div class="homewrap">
-  <a class="skip" href="#menu" id="skip">Skip to game</a>
+  <a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
   <section class="landing" id="landing">
     <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1></div>
   </section>
   <div class="page home" id="menu">
-    <label class="field"><span class="lbl">Your name</span><input id="name" value="${esc(store.name)}" placeholder="Name" maxlength="20"></label>
-    <section class="card">
-      <div class="card-h"><h2>Online game</h2></div>
-      <label class="field"><span class="lbl">Game password</span><input id="pwd" type="password" placeholder="At least 8 characters" autocomplete="off"></label>
-      <div class="two">
-        <button class="primary" id="host">Create a game</button>
-        <button class="ghost" id="showjoin">Join a game</button>
-      </div>
-      <div class="joinrow" ${pendingJoin ? '' : 'hidden'}><input id="code" placeholder="Paste the link you received" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}"><button class="primary" id="join">Join</button></div>
+    <div class="m-top">
+      <label class="m-name"><span>${t('Name')}</span><input id="name" value="${esc(store.name)}" placeholder="${t('Name')}" maxlength="20" autocomplete="nickname"></label>
+      <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
+    </div>
+    <section class="m-online">
+      <h2 class="m-h1">${t('Online')}</h2>
+      <label class="field"><span class="lbl">${t('Password')}</span><input id="pwd" type="password" placeholder="${t('8+ characters')}" autocomplete="off"></label>
+      <div class="m-actions"><button class="primary m-go" id="host">${t('Create game')}</button><button class="ghost" id="showjoin">${t('Join')}</button></div>
+      <div class="joinrow" ${pendingJoin ? '' : 'hidden'}><input id="code" placeholder="${t('Paste the invite link')}" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}"><button class="primary" id="join">${t('Join')}</button></div>
       <div class="err" id="perr"></div>
     </section>
-    <section class="card">
-      <div class="card-h"><h2>Local game</h2></div>
-      <div class="two"><button class="ghost" id="local">New game</button>${hasLocal ? '<button class="ghost" id="resume">Resume</button>' : '<span></span>'}</div>
-    </section>
-    <button class="ghost block" id="stats">Stats</button>
-    <p class="foot">Each player opens the site on their computer, then scans the QR code with an iPhone placed next to their board. Headphones prevent echo.</p>
+    <div class="m-second">
+      <section><h2 class="m-h2">${t('Local')}</h2><div class="m-row"><button class="ghost" id="local">${t('New match')}</button>${hasLocal ? `<button class="ghost" id="resume">${t('Resume')}</button>` : ''}</div></section>
+      <section><h2 class="m-h2">${t('Stats')}</h2><button class="ghost m-stats" id="stats">${statsLine()}</button></section>
+    </div>
   </div></div>`);
   el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').focus({ preventScroll: true }); };
   // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
   import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); } }).catch(() => {});
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
-  const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = 'Pick a password with at least 8 characters.'; el.querySelector('#pwd').focus(); return null; } return p; };
+  const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = t('Password: 8 characters minimum.'); el.querySelector('#pwd').focus(); return null; } return p; };
   el.querySelector('#host').onclick = () => { saveName(); const p = getPwd(); if (!p) return; perr.textContent = ''; enterRoom(newRoomSecret(), p, 'A'); };
   el.querySelector('#showjoin').onclick = () => { const r = el.querySelector('.joinrow'); if (!r.hidden && pendingJoin) { el.querySelector('#join').click(); return; } r.hidden = false; el.querySelector('#code').focus(); };
   el.querySelector('#join').onclick = () => {
     saveName();
     const v = el.querySelector('#code').value.trim();
     const r = (v.match(/join=([A-Za-z0-9]{22})/) || v.match(/^([A-Za-z0-9]{22})$/) || [])[1];
-    if (!r) { perr.textContent = 'This link is not valid.'; return; }
+    if (!r) { perr.textContent = t('Invalid link.'); return; }
     const p = getPwd(); if (!p) return;
     perr.textContent = '';
     enterRoom(r, p, 'B');
@@ -418,6 +424,7 @@ function home() {
   el.querySelector('#local').onclick = () => { saveName(); localGame(); };
   el.querySelector('#resume')?.addEventListener('click', () => { try { playLocal(JSON.parse(localStorage.getItem('dd.local'))); } catch { localGame(); } });
   el.querySelector('#stats').onclick = () => statsPage();
+  el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; saveName(); setLang(b.dataset.l); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); };
   $app.append(el);
   if (pendingJoin) el.querySelector('#menu').scrollIntoView();
 }
@@ -431,7 +438,7 @@ async function enterRoom(link, password, slot) {
 // Rechargement d'une salle sans clé en mémoire : on redemande le mot de passe.
 function passwordPage(link, slot) {
   $app.innerHTML = '';
-  const el = h(`<div class="page narrow"><section class="card"><div class="card-h"><h2>Game password</h2></div><label class="field"><input id="pwd" type="password" autocomplete="off"></label><button class="primary block" id="ok">Enter</button></section><button class="ghost" id="back">${icon.back}Home</button></div>`);
+  const el = h(`<div class="page narrow"><section class="card"><div class="card-h"><h2>${t('Game password')}</h2></div><label class="field"><input id="pwd" type="password" autocomplete="off"></label><button class="primary block" id="ok">${t('Enter')}</button></section><button class="ghost" id="back">${icon.back}${t('Home')}</button></div>`);
   el.querySelector('#ok').onclick = () => { const p = el.querySelector('#pwd').value; if (p) enterRoom(link, p, slot); };
   el.querySelector('#back').onclick = () => { location.href = baseUrl; };
   $app.append(el);
@@ -440,7 +447,7 @@ function passwordPage(link, slot) {
 // ---------- Routage ----------
 const room = params.get('r');
 const slot = params.get('s');
-if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = '<div class="page narrow"><div class="empty">This site must be opened over HTTPS.</div></div>';
+if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = `<div class="page narrow"><div class="empty">${t('This site must be opened over HTTPS.')}</div></div>`;
 else if (validKey(params.get('k')) && (slot === 'A' || slot === 'B') && params.get('cam') === '1') cameraMode(params.get('k'), slot);
 else if (validSecret(room) && (slot === 'A' || slot === 'B')) {
   const key = sessionStorage.getItem('dd.key.' + room);

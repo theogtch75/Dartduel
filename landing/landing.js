@@ -6,16 +6,17 @@ import { gsap, ScrollTrigger } from '../vendor/gsap.min.js';
 import Lenis from '../vendor/lenis.min.js';
 import { createScene, boardPoint, segmentAngle } from './scene.js';
 import { createLogo } from './logo.js';
+import { t } from '../i18n.js';
 
 gsap.registerPlugin(ScrollTrigger);
 
-const TXT = {
+const txt = () => ({
   title: 'DartDuel',
   t20: 'T20 · 60',
-  you: 'Your board', opp: 'Opponent', live: 'LIVE',
-  avg: '3-dart average', co: 'Checkout %', s180: '180s', best: 'Best checkout',
-  play: 'Play',
-};
+  you: t('Your board'), opp: t('Opponent'), live: 'LIVE',
+  avg: t('3-dart average'), co: 'Checkout %', s180: t('180s'), best: t('Best checkout'),
+  play: t('Play'),
+});
 
 // The leg shown in sections 4 and 5: 180, 100, 80, then 141 out with T20 T19 D12 (12 darts).
 const VISITS = [[180, 321], [100, 221], [80, 141]];
@@ -53,16 +54,17 @@ function noiseURL() {
   return c.toDataURL('image/png');
 }
 
-const feed = (cls, who) => `<figure class="feed ${cls}"><figcaption><span class="live">${TXT.live}</span><span>${who}</span><time>00:00:00</time></figcaption></figure>`;
+const feed = (TXT, cls, who) => `<figure class="feed ${cls}"><figcaption><span class="ld-live">${TXT.live}</span><span>${who}</span><time>00:00:00</time></figcaption></figure>`;
 
 export function mountLanding(root) {
+  const TXT = txt();
   root.innerHTML = `<div class="ld-track">
     <div class="ld-stage">
       <canvas class="ld-canvas" aria-hidden="true"></canvas>
       <div class="ld-layer ld-l1"><h1 class="ld-title"><span class="ld-logo" aria-hidden="true"></span><span class="sr">${TXT.title}</span></h1></div>
       <div class="ld-layer ld-l2"><p class="ld-tag">${TXT.t20}</p></div>
       <div class="ld-full ld-l3">
-        <div class="ld-feeds">${feed('f1', TXT.you)}${feed('f2', TXT.opp)}</div>
+        <div class="ld-feeds">${feed(TXT, 'f1', TXT.you)}${feed(TXT, 'f2', TXT.opp)}</div>
       </div>
       <div class="ld-layer ld-l4">
         <div class="ld-rem" aria-label="Remaining">501</div>
@@ -106,7 +108,7 @@ export function mountLanding(root) {
   camB.lookAt(0, 0.15, 0);
 
   // Animated state: everything the timeline touches lives here.
-  const st = { cx: 1.9, cy: -0.2, cz: 2.3, lx: -0.25, ly: 0.55, lz: 0, light: 0.6, env: 0.05, fov: 30, split: 0, logo: 1, d: [0, 0, 0], w: [0, 0, 0], rem: 501 };
+  const st = { cx: 1.9, cy: -0.2, cz: 2.3, lx: -0.25, ly: 0.55, lz: 0, light: 0.6, env: 0.05, fov: 30, split: 0, logo: 1, idle: reduce ? 0 : 1, d: [0, 0, 0], w: [0, 0, 0], rem: 501 };
 
   let dirty = true;
   const look = new THREE.Vector3(), full = new THREE.Vector4(), rect = new THREE.Vector4();
@@ -133,6 +135,8 @@ export function mountLanding(root) {
     camera.fov = st.fov;
     spot.intensity = st.light;
     s.setRoom(st.env);
+    // Arrival: the board turns slowly on its stand, then settles face-on as the scroll starts.
+    s.board.rotation.y = st.idle > 0 ? Math.sin(performance.now() / 1000 * 0.4) * 0.5 * st.idle : 0;
     fly.forEach((f, i) => f(st.d[i], st.w[i]));
     O.forEach((d) => { d.visible = false; });
     full.set(0, 0, canvas.clientWidth, canvas.clientHeight);
@@ -178,7 +182,8 @@ export function mountLanding(root) {
   const setRem = () => { remEl.textContent = Math.round(st.rem); };
 
   // 1. Close-up in the dark, the light comes up.
-  tl.to(st, { light: 150, env: 1, duration: 1.2, ease: 'power2.in' }, 0)
+  tl.to(st, { idle: 0, duration: 0.9, ease: 'power2.inOut' }, 0)
+    .to(st, { light: 150, env: 1, duration: 1.2, ease: 'power2.in' }, 0)
     .to(st, { cx: 1.5, cz: 2.9, duration: 1.2 }, 0);
   hide(q('.ld-l1'), 1.1, 0.4);
   tl.to(st, { logo: 0, duration: 0.4 }, 1.1);
@@ -199,29 +204,29 @@ export function mountLanding(root) {
   tl.to(st, { cx: 2.6, cy: 0.8, cz: 6.2, lx: -0.75, ly: 0.35, fov: 30, duration: 0.8, ease: 'power2.inOut' }, 5.3);
   show(q('.ld-l4'), 5.7, 0.3);
   const rows = root.querySelectorAll('.ld-visits li');
-  let t = 6.0;
+  let at = 6.0;
   VISITS.forEach(([, r], i) => {
-    tl.to(st, { rem: r, duration: 0.3, onUpdate: setRem }, t);
-    tl.fromTo(rows[i], { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.2, immediateRender: false }, t);
-    t += 0.35;
+    tl.to(st, { rem: r, duration: 0.3, onUpdate: setRem }, at);
+    tl.fromTo(rows[i], { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.2, immediateRender: false }, at);
+    at += 0.35;
   });
   const coTags = root.querySelectorAll('.ld-visits .co i');
-  tl.fromTo(rows[3], { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, immediateRender: false }, t);
+  tl.fromTo(rows[3], { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, immediateRender: false }, at);
   CHECKOUT.forEach(([, r], i) => {
-    if (i > 0) { tl.to(st.d, { [i]: 1, duration: 0.35, ease: 'power1.in' }, t); tl.call(wobble(i), null, t + 0.36); t += 0.36; }
-    tl.to(st, { rem: r, duration: 0.15, onUpdate: setRem }, t);
-    tl.fromTo(coTags[i], { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, immediateRender: false }, t);
-    t += 0.25;
+    if (i > 0) { tl.to(st.d, { [i]: 1, duration: 0.35, ease: 'power1.in' }, at); tl.call(wobble(i), null, at + 0.36); at += 0.36; }
+    tl.to(st, { rem: r, duration: 0.15, onUpdate: setRem }, at);
+    tl.fromTo(coTags[i], { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, immediateRender: false }, at);
+    at += 0.25;
   });
-  const coDone = t;
+  const coDone = at;
   // 5. Leg stats, then the way into the menu.
-  t += 0.3;
-  hide(q('.ld-l4'), t, 0.3);
-  tl.to(st, { light: 45, cx: 3.6, cy: 1.5, cz: 9.4, lx: -3.0, ly: 0.6, duration: 0.8, ease: 'power2.inOut' }, t);
-  show(q('.ld-l5'), t + 0.3, 0.3);
+  at += 0.3;
+  hide(q('.ld-l4'), at, 0.3);
+  tl.to(st, { light: 45, cx: 3.6, cy: 1.5, cz: 9.4, lx: -3.0, ly: 0.6, duration: 0.8, ease: 'power2.inOut' }, at);
+  show(q('.ld-l5'), at + 0.3, 0.3);
   root.querySelectorAll('.ld-stats dd').forEach((dd, i) => {
     const o = { v: 0 }, dec = +(dd.dataset.d || 0), suf = dd.dataset.s || '';
-    tl.to(o, { v: +dd.dataset.v, duration: 0.5, ease: 'power1.out', onUpdate: () => { dd.textContent = o.v.toFixed(dec) + suf; } }, t + 0.35 + i * 0.1);
+    tl.to(o, { v: +dd.dataset.v, duration: 0.5, ease: 'power1.out', onUpdate: () => { dd.textContent = o.v.toFixed(dec) + suf; } }, at + 0.35 + i * 0.1);
   });
   tl.to({}, { duration: 0.6 });
 
@@ -240,7 +245,7 @@ export function mountLanding(root) {
       const sec = Math.floor(Date.now() / 1000);
       if (sec !== lastSec) { lastSec = sec; const txt = new Date().toTimeString().slice(0, 8); times.forEach((e) => { e.textContent = txt; }); }
     }
-    if (onScreen && (dirty || st.w.some((v) => v > 0))) {
+    if (onScreen && (dirty || st.idle > 0 || st.w.some((v) => v > 0))) {
       draw();
       // Adaptive resolution: if continuous redraws run well under 60 fps, step the pixel ratio down (2 -> 1.5 -> 1.25 -> 1).
       const now = performance.now();
@@ -271,9 +276,9 @@ export function mountLanding(root) {
   let onScreen = true;
   const io = new IntersectionObserver(([e]) => {
     onScreen = e.isIntersecting;
-    if (skip) skip.hidden = !e.isIntersecting;
+    if (skip) skip.hidden = e.intersectionRatio < 0.05; // touching the edge still counts as intersecting
     if (onScreen) dirty = true;
-  });
+  }, { threshold: [0, 0.05, 0.2] });
   io.observe(q('.ld-stage'));
 
   const ro = new ResizeObserver(() => { s.resize(); dirty = true; });
