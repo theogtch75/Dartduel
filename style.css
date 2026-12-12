@@ -496,3 +496,9 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .m-mode .m-h1 { margin-bottom: 14px; }
 .m-online .err:empty { display: none; }
 @media (max-width: 760px) { .m-modes { grid-template-columns: 1fr; } .m-local .m-actions { padding-top: 4px; } }
+/* While the 3D intro loads: keep the screen empty (no flash of plain text); the text fallback only appears if it never loads. */
+.landing:not(.ld-on) { min-height: 100vh; min-height: 100svh; }
+.landing:not(.ld-on) .ld-l1 { visibility: hidden; animation: ld-fallback 0s 5s forwards; }
+@keyframes ld-fallback { to { visibility: visible; } }
+.ld-canvas { opacity: 0; }
+.ld-canvas.ld-ready { transition: opacity .35s ease; }
