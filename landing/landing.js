@@ -108,7 +108,7 @@ export function mountLanding(root) {
   camB.lookAt(0, 0.15, 0);
 
   // Animated state: everything the timeline touches lives here.
-  const st = { cx: 1.9, cy: -0.2, cz: 2.3, lx: -0.25, ly: 0.55, lz: 0, light: 0.6, env: 0.05, fov: 30, split: 0, logo: 1, idle: reduce ? 0 : 1, d: [0, 0, 0], w: [0, 0, 0], rem: 501 };
+  const st = { cx: 1.9, cy: -0.2, cz: 2.3, lx: -0.25, ly: 0.55, lz: 0, light: 7, env: 0.14, fov: 30, split: 0, logo: 1, idle: reduce ? 0 : 1, d: [0, 0, 0], w: [0, 0, 0], rem: 501 };
 
   let dirty = true;
   const look = new THREE.Vector3(), full = new THREE.Vector4(), rect = new THREE.Vector4();
