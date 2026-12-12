@@ -392,15 +392,20 @@ function home() {
       <label class="m-name"><span>${t('Name')}</span><input id="name" value="${esc(store.name)}" placeholder="${t('Name')}" maxlength="20" autocomplete="nickname"></label>
       <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
     </div>
-    <section class="m-online">
+    <div class="m-modes">
+    <section class="m-mode m-online">
       <h2 class="m-h1">${t('Online')}</h2>
       <label class="field"><span class="lbl">${t('Password')}</span><input id="pwd" type="password" placeholder="${t('8+ characters')}" autocomplete="off"></label>
       <div class="m-actions"><button class="primary m-go" id="host">${t('Create game')}</button><button class="ghost" id="showjoin">${t('Join')}</button></div>
       <div class="joinrow" ${pendingJoin ? '' : 'hidden'}><input id="code" placeholder="${t('Paste the invite link')}" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}"><button class="primary" id="join">${t('Join')}</button></div>
       <div class="err" id="perr"></div>
     </section>
+    <section class="m-mode m-local">
+      <h2 class="m-h1">${t('Local')}</h2>
+      <div class="m-actions"><button class="primary m-go" id="local">${t('New match')}</button>${hasLocal ? `<button class="ghost" id="resume">${t('Resume')}</button>` : ''}</div>
+    </section>
+    </div>
     <div class="m-second">
-      <section><h2 class="m-h2">${t('Local')}</h2><div class="m-row"><button class="ghost" id="local">${t('New match')}</button>${hasLocal ? `<button class="ghost" id="resume">${t('Resume')}</button>` : ''}</div></section>
       <section><h2 class="m-h2">${t('Stats')}</h2><button class="ghost m-stats" id="stats">${statsLine()}</button></section>
     </div>
   </div></div>`);
