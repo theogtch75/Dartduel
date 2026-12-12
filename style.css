@@ -290,7 +290,7 @@ body.nobg .bg { display: none; }
 .ld-full { position: absolute; inset: 0; z-index: 1; }
 .ld-cap { font-size: 16px; color: #bdb5a8; margin: 14px 0 0; max-width: 460px; }
 /* Section 3: two "video feeds" (the 3D views are drawn into these boxes from the canvas underneath) */
-.ld-feeds { position: absolute; left: clamp(20px, 5vw, 80px); right: clamp(20px, 5vw, 80px); top: 12vh; height: 58vh; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.ld-feeds { position: absolute; left: clamp(20px, 5vw, 80px); right: clamp(20px, 5vw, 80px); top: 12vh; height: 76vh; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .feed { position: relative; margin: 0; border: 1px solid rgba(241, 236, 225, .22); overflow: hidden; }
 .feed::after { content: ''; position: absolute; inset: 0; background: var(--noise); opacity: .07; mix-blend-mode: screen; animation: feednoise .4s steps(4) infinite; pointer-events: none; }
 @keyframes feednoise { 25% { background-position: 31px 17px; } 50% { background-position: -23px 41px; } 75% { background-position: 47px -29px; } }
@@ -334,7 +334,7 @@ body.nobg .bg { display: none; }
 @media (max-width: 767px) {
   .ld-track { height: 760vh; }
   .ld-layer { left: 20px; right: 20px; bottom: 28px; max-width: none; }
-  .ld-feeds { top: 64px; height: auto; bottom: 30vh; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 10px; left: 14px; right: 14px; }
+  .ld-feeds { top: 64px; height: auto; bottom: 40px; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 10px; left: 14px; right: 14px; }
   .ld-l3 .ld-cap { top: auto; bottom: 28px; left: 20px; right: 20px; }
   .ld-l4 { top: auto; bottom: 28px; transform: none; }
   .ld-rem { font-size: 88px; }

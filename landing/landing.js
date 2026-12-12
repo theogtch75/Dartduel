@@ -11,13 +11,9 @@ gsap.registerPlugin(ScrollTrigger);
 
 const TXT = {
   title: 'DartDuel',
-  line: 'Online 1v1 darts. Each player streams their own board from an iPhone.',
   t20: 'T20 · 60',
   you: 'Your board', opp: 'Opponent', live: 'LIVE',
-  feeds: 'Each player props an iPhone next to their board. You see their board, they see yours, and the scores stay in sync.',
-  scoreCap: '501, double out. Checkout suggestions as you go.',
   avg: '3-dart average', co: 'Checkout %', s180: '180s', best: 'Best checkout',
-  statsCap: 'Stats from the leg above. Every leg is saved: average, checkout %, 180s, best finish, head to head.',
   play: 'Play',
 };
 
@@ -63,17 +59,15 @@ export function mountLanding(root) {
   root.innerHTML = `<div class="ld-track">
     <div class="ld-stage">
       <canvas class="ld-canvas" aria-hidden="true"></canvas>
-      <div class="ld-layer ld-l1"><h1 class="ld-title"><span class="ld-logo" aria-hidden="true"></span><span class="sr">${TXT.title}</span></h1><p class="ld-line">${TXT.line}</p></div>
+      <div class="ld-layer ld-l1"><h1 class="ld-title"><span class="ld-logo" aria-hidden="true"></span><span class="sr">${TXT.title}</span></h1></div>
       <div class="ld-layer ld-l2"><p class="ld-tag">${TXT.t20}</p></div>
       <div class="ld-full ld-l3">
         <div class="ld-feeds">${feed('f1', TXT.you)}${feed('f2', TXT.opp)}</div>
-        <p class="ld-cap">${TXT.feeds}</p>
       </div>
       <div class="ld-layer ld-l4">
         <div class="ld-rem" aria-label="Remaining">501</div>
         <ol class="ld-visits">${VISITS.map(([v, r]) => `<li><span>${v}</span><span>${r}</span></li>`).join('')}
           <li class="co"><span>${CHECKOUT.map(([d]) => `<i>${d}</i>`).join(' ')}</span><span>0</span></li></ol>
-        <p class="ld-cap">${TXT.scoreCap}</p>
       </div>
       <div class="ld-layer ld-l5">
         <dl class="ld-stats">
@@ -82,7 +76,6 @@ export function mountLanding(root) {
           <div><dt>${TXT.s180}</dt><dd data-v="1">0</dd></div>
           <div><dt>${TXT.best}</dt><dd data-v="141">0</dd></div>
         </dl>
-        <p class="ld-cap">${TXT.statsCap}</p>
         <button class="primary ld-play" type="button">${TXT.play}</button>
       </div>
     </div>

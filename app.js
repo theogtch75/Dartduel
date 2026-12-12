@@ -377,7 +377,7 @@ function home() {
   const el = h(`<div class="homewrap">
   <a class="skip" href="#menu" id="skip">Skip to game</a>
   <section class="landing" id="landing">
-    <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1><p class="ld-line">Online 1v1 darts. Each player streams their own board from an iPhone.</p></div>
+    <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1></div>
   </section>
   <div class="page home" id="menu">
     <label class="field"><span class="lbl">Your name</span><input id="name" value="${esc(store.name)}" placeholder="Name" maxlength="20"></label>
