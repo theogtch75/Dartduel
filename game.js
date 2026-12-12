@@ -236,8 +236,9 @@ export function cleanConfig(c) {
     startScore: Number(c.startScore) === 301 ? 301 : 501,
     legsToWin: Number.isInteger(legs) && legs >= 1 && legs <= 7 ? legs : 3,
     doubleOut: c.doubleOut !== false,
-    names: (Array.isArray(c.names) && c.names.length === 3 ? [0, 1, 2] : [0, 1]).map((i) => cleanName(c.names?.[i], 'Player ' + (i + 1))),
-    firstPlayer: [0, 1, 2].includes(c.firstPlayer) && c.firstPlayer < (Array.isArray(c.names) && c.names.length === 3 ? 3 : 2) ? c.firstPlayer : 0,
+    // 1 to 3 players (anything else falls back to 2).
+    names: [...Array(Array.isArray(c.names) && c.names.length >= 1 && c.names.length <= 3 ? c.names.length : 2).keys()].map((i) => cleanName(c.names?.[i], 'Player ' + (i + 1))),
+    firstPlayer: Number.isInteger(c.firstPlayer) && c.firstPlayer >= 0 && c.firstPlayer < (Array.isArray(c.names) && c.names.length >= 1 && c.names.length <= 3 ? c.names.length : 2) ? c.firstPlayer : 0,
     createdAt: Number(c.createdAt) || Date.now(),
   };
 }

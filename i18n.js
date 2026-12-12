@@ -10,7 +10,7 @@ const FR = {
   'Local': 'Local', 'New match': 'Nouveau match', 'Resume': 'Reprendre', 'Stats': 'Stats', 'View': 'Voir',
   'Password: 8 characters minimum.': 'Mot de passe : 8 caractères minimum.', 'Invalid link.': 'Lien invalide.',
   // Setup
-  'Home': 'Accueil', 'Player 1': 'Joueur 1', 'Player 2': 'Joueur 2', 'Player 3': 'Joueur 3', 'Players': 'Joueurs', 'Game': 'Jeu', 'First to': 'Premier à',
+  'Home': 'Accueil', 'Player 1': 'Joueur 1', 'Player 2': 'Joueur 2', 'Player 3': 'Joueur 3', 'Players': 'Joueurs', 'Solo': 'Solo', 'Game': 'Jeu', 'First to': 'Premier à',
   'Double out': 'Double out', 'On': 'Oui', 'Off': 'Non', 'Throws first': 'Commence', 'Random': 'Au hasard',
   'Start match': 'Lancer le match',
   // Game

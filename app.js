@@ -104,7 +104,7 @@ function statsPage(selected) {
   const hist = store.matches.filter((m) => m.names.includes(me)).reverse().slice(0, 40).map((m) => {
     const i = m.names.indexOf(me), others = m.names.map((_, k) => k).filter((k) => k !== i), s = m.stats[i] || {};
     const won = m.winner === i;
-    return `<tr><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ` <span class="tag">${t('online')}</span>` : ''}</td><td>${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}</td><td class="res ${won ? 'w' : 'l'}">${won ? t('W') : t('L')} ${m.legsWon[i]}–${others.map((o) => m.legsWon[o]).join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`;
+    return `<tr><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ` <span class="tag">${t('online')}</span>` : ''}</td><td>${others.length ? `${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}` : t('Solo')}</td><td class="res ${won ? 'w' : 'l'}">${won ? t('W') : t('L')} ${[m.legsWon[i], ...others.map((o) => m.legsWon[o])].join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`;
   }).join('');
   body.innerHTML = `
     <div class="chips">${names.map((n) => `<button data-n="${esc(n)}" class="${n === me ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
@@ -148,9 +148,9 @@ function localGame() {
   const el = h(`<div class="page">
     <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Local')}</h2><span></span></header>
     <div class="card">
-      <div class="setup"><label class="lbl">${t('Players')}</label><div class="seg" data-name="np"><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button></div></div>
+      <div class="setup"><label class="lbl">${t('Players')}</label><div class="seg" data-name="np"><button type="button" data-v="1">1</button><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button></div></div>
       <div class="three"><label class="field"><span class="lbl">${t('Player 1')}</span><input id="n1" value="${esc(store.name)}" placeholder="${t('Player 1')}" maxlength="20"></label>
-      <label class="field"><span class="lbl">${t('Player 2')}</span><input id="n2" placeholder="${t('Player 2')}" maxlength="20"></label>
+      <label class="field" id="f2"><span class="lbl">${t('Player 2')}</span><input id="n2" placeholder="${t('Player 2')}" maxlength="20"></label>
       <label class="field" id="f3" hidden><span class="lbl">${t('Player 3')}</span><input id="n3" placeholder="${t('Player 3')}" maxlength="20"></label></div>
       ${setupForm({ three: true })}
       <button class="primary block" id="go">${t('Start match')}</button>
@@ -161,6 +161,9 @@ function localGame() {
   // Throws first: the third player's button only exists with 3 players.
   const syncPlayers = () => {
     el.querySelector('#f3').hidden = np() !== 3;
+    el.querySelector('#f2').hidden = np() === 1;
+    // Solo: nobody else throws first.
+    el.querySelectorAll('.setup .lbl, .setup .seg').forEach((x) => { if (x.matches('[data-name="first"]') || (x.classList.contains('lbl') && x.nextElementSibling?.matches('[data-name="first"]'))) x.hidden = np() === 1; });
     const b3 = el.querySelector('.seg[data-name="first"] [data-v="2"]');
     if (b3) { b3.hidden = np() !== 3; if (b3.hidden && b3.classList.contains('on')) { b3.classList.remove('on'); el.querySelector('.seg[data-name="first"] [data-v="0"]').classList.add('on'); } }
   };
@@ -168,7 +171,8 @@ function localGame() {
   syncPlayers();
   el.querySelector('#back').onclick = home;
   el.querySelector('#go').onclick = () => {
-    const names = [cleanName(el.querySelector('#n1').value, t('Player 1')), cleanName(el.querySelector('#n2').value, t('Player 2'))];
+    const names = [cleanName(el.querySelector('#n1').value, t('Player 1'))];
+    if (np() >= 2) names.push(cleanName(el.querySelector('#n2').value, t('Player 2')));
     if (np() === 3) names.push(cleanName(el.querySelector('#n3').value, t('Player 3')));
     const state = { cfg: readSetup(el, names), events: [] };
     localStorage.setItem('dd.local', JSON.stringify(state));
@@ -196,6 +200,15 @@ function playLocal(state) {
   currentDartSink = push;
   page.querySelector('.side').append(gv.el);
   page.querySelector('#back').onclick = home;
+  // Line the stats up with the score panel on the right (side-by-side layout only).
+  const lstats = page.querySelector('.lstats');
+  const align = () => {
+    const b = page.querySelector('.side .board');
+    const side = page.querySelector('.side');
+    lstats.style.paddingTop = b && getComputedStyle(page).gridTemplateColumns.split(' ').length > 1 ? `${Math.round(b.getBoundingClientRect().top - side.getBoundingClientRect().top + side.scrollTop)}px` : '';
+  };
+  new ResizeObserver(align).observe(page.querySelector('.side'));
+  new MutationObserver(align).observe(gv.el, { childList: true });
   $app.append(page);
 }
 
