@@ -554,3 +554,25 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .side::-webkit-scrollbar-track { background: transparent; }
 .side::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 3px; }
 .side::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .28); }
+
+/* Loading screen, shown until the first page is drawn. */
+.boot { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: var(--metal); background-attachment: fixed; transition: opacity .5s ease, visibility .5s; }
+.boot img { width: min(420px, 70vw); height: auto; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 18px rgba(0, 0, 0, .35)); animation: boot-in .6s ease-out both; }
+.boot i { position: relative; width: min(220px, 40vw); height: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; border-radius: 1px; }
+.boot i::after { content: ''; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, #e6e8ea, transparent); animation: boot-bar 1.1s ease-in-out infinite; }
+.boot.out { opacity: 0; visibility: hidden; }
+@keyframes boot-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes boot-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .boot img, .boot i::after { animation: none; } }
+
+/* Local game: same frame as online, stats where the videos would be. */
+.localg .lstats { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; align-content: start; }
+.localg .lstats:empty::before { content: ''; }
+.localg .lstats .live, .localg .lstats .sheet, .localg .lstats .cricket { background: var(--panel); border: 1px solid var(--line); }
+.localg .lstats .live summary { pointer-events: none; }
+.localg .lstats .live summary::-webkit-details-marker { display: none; }
+.localg .lstats .cmp { font-size: 16px; }
+.localg .lstats .sheet { width: 100%; font-size: 17px; }
+.localg .lstats .cricket { font-size: 18px; }
+.localg .lstats .cricket td, .localg .lstats .cricket th { padding: 10px; }
+@media (max-width: 980px) { .localg .lstats { order: 2; } }
