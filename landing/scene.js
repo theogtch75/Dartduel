@@ -107,7 +107,6 @@ function buildDart(lite, aniso) {
   grp.rotation.x = Math.PI / 2; // +Y (tail) -> +Z, tip toward the board
   const dart = new THREE.Group();
   dart.add(grp);
-  dart.userData.barrel = barrel;
   return dart;
 }
 

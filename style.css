@@ -280,13 +280,43 @@ body.nobg .bg { display: none; }
 .skip { position: fixed; top: 14px; right: 16px; z-index: 20; font: 500 14px var(--sans); color: var(--text); text-decoration: none; padding: 8px 12px; background: rgba(10, 9, 8, .7); border: 1px solid var(--line-2); }
 .skip:hover, .skip:focus-visible { border-color: var(--text); }
 .landing { position: relative; background: #050404; min-height: 100vh; min-height: 100svh; }
-.ld-track { position: relative; height: 380vh; }
+.ld-track { position: relative; height: 900vh; }
 .ld-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
 .ld-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ld-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 22vmax rgba(0, 0, 0, .75); }
 .ld-layer { position: absolute; z-index: 1; left: clamp(20px, 6vw, 96px); bottom: clamp(28px, 9vh, 110px); max-width: 480px; }
 .landing:not(.ld-on) .ld-layer { position: relative; left: auto; bottom: auto; padding: 30vh clamp(20px, 6vw, 96px) 0; max-width: 640px; }
-.ld-l2 { visibility: hidden; }
+.ld-l2, .ld-l3, .ld-l4, .ld-l5 { visibility: hidden; }
+.ld-full { position: absolute; inset: 0; z-index: 1; }
+.ld-cap { font-size: 16px; color: #bdb5a8; margin: 14px 0 0; max-width: 460px; }
+/* Section 3: two "video feeds" (the 3D views are drawn into these boxes from the canvas underneath) */
+.ld-feeds { position: absolute; left: clamp(20px, 5vw, 80px); right: clamp(20px, 5vw, 80px); top: 12vh; height: 58vh; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.feed { position: relative; margin: 0; border: 1px solid rgba(241, 236, 225, .22); overflow: hidden; }
+.feed::after { content: ''; position: absolute; inset: 0; background: var(--noise); opacity: .07; mix-blend-mode: screen; animation: feednoise .4s steps(4) infinite; pointer-events: none; }
+@keyframes feednoise { 25% { background-position: 31px 17px; } 50% { background-position: -23px 41px; } 75% { background-position: 47px -29px; } }
+.feed figcaption { position: absolute; left: 0; right: 0; top: 0; display: flex; gap: 14px; align-items: center; padding: 10px 12px; font: 500 12px var(--mono); color: #e9e3d6; background: linear-gradient(rgba(0, 0, 0, .55), transparent); z-index: 1; }
+.feed time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.live { color: #fff; display: inline-flex; align-items: center; gap: 6px; }
+.live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #e0352a; animation: blink 1.2s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+.ld-l3 .ld-cap { position: absolute; left: clamp(20px, 5vw, 80px); top: calc(12vh + 58vh + 10px); }
+/* Section 4: score sheet in mono */
+.ld-l4 { bottom: auto; top: 50%; transform: translateY(-50%); }
+.ld-rem { font: 500 clamp(96px, 14vw, 190px)/.9 var(--mono); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.ld-visits { list-style: none; padding: 0; margin: 22px 0 0; font: 400 18px/1.9 var(--mono); width: 300px; }
+.ld-visits li { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(241, 236, 225, .12); }
+.ld-visits li span:first-child { color: #bdb5a8; }
+.ld-visits .co i { font-style: normal; color: var(--text); margin-right: 6px; }
+.ld-visits .co span:last-child { color: #e0352a; }
+/* Section 5: leg stats */
+.ld-l5 { max-width: 600px; }
+.ld-stats { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 26px 64px; margin: 0; }
+.ld-stats dt { font-size: 14px; color: #bdb5a8; order: 2; }
+.ld-stats div { display: flex; flex-direction: column; }
+.ld-stats dd { margin: 0; font: 500 clamp(44px, 5.4vw, 80px)/1 var(--mono); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ld-play { margin-top: 26px; padding: 14px 34px; font-size: 17px; }
+.ld-layer, .ld-full { pointer-events: none; } .ld-play { pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .feed::after, .live::before { animation: none; } }
 .ld-title { font: 650 clamp(52px, 8vw, 112px)/.95 var(--sans); letter-spacing: -.035em; margin: 0 0 14px; }
 .ld-line { font-size: clamp(16px, 1.5vw, 19px); color: #bdb5a8; margin: 0; }
 .ld-tag { font: 500 clamp(18px, 2vw, 24px) var(--mono); color: var(--text); margin: 0; }
@@ -297,3 +327,4 @@ body.nobg .bg { display: none; }
 .opp td.nm { font-weight: 600; }
 .opp td.n b { color: var(--text); font-weight: 600; }
 .opp .tag + .tag { margin-left: 4px; }
+.ld-on .ld-visits li, .ld-on .ld-visits .co i { visibility: hidden; opacity: 0; }
