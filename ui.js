@@ -35,7 +35,7 @@ export function setupForm(d = {}) {
     <label class="lbl">${t('Game')}</label>${seg('mode', [['501', '501'], ['301', '301'], ['cricket', 'Cricket']], d.mode || '501')}
     <label class="lbl">${t('First to')}</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [7, '7']], d.legs || 3)}
     <label class="lbl">${t('Double out')}</label>${seg('dout', [['1', t('On')], ['0', t('Off')]], '1')}
-    <label class="lbl">${t('Throws first')}</label>${seg('first', [['0', esc(d.p1 || t('Player 1'))], ['1', esc(d.p2 || t('Player 2'))], ['r', t('Random')]], '0')}
+    <label class="lbl">${t('Throws first')}</label>${seg('first', [['0', esc(d.p1 || t('Player 1'))], ['1', esc(d.p2 || t('Player 2'))], ...(d.three ? [['2', esc(t('Player 3'))]] : []), ['r', t('Random')]], '0')}
   </div>`;
 }
 export function wireSegs(root) {
@@ -111,7 +111,7 @@ export function gameView(opts) {
   function board(st) {
     const { cfg, leg } = st;
     const playing = st.winner === null;
-    return `<div class="board">${[0, 1].map((p) => {
+    return `<div class="board n${cfg.names.length}">${cfg.names.map((_, p) => {
       const s = summarize(st, p);
       const active = playing && p === st.current;
       const pips = Array.from({ length: cfg.legsToWin }, (_, i) => `<i class="${i < st.legsWon[p] ? 'on' : ''}"></i>`).join('');
@@ -139,16 +139,19 @@ export function gameView(opts) {
 
   function cricketTable(st) {
     const { leg } = st;
-    return `<table class="cricket">${CRICKET_NUMS.map((n) => {
-      const c0 = leg.marks[0][n] >= 3, c1 = leg.marks[1][n] >= 3;
-      return `<tr class="${c0 && c1 ? 'dead' : ''}"><td>${mark(leg.marks[0][n])}</td><th>${n === 25 ? 'Bull' : n}</th><td>${mark(leg.marks[1][n])}</td></tr>`;
+    const N = leg.marks.length;
+    return `<table class="cricket n${N}">${CRICKET_NUMS.map((n) => {
+      const dead = leg.marks.every((m) => m[n] >= 3);
+      const lbl = `<th>${n === 25 ? 'Bull' : n}</th>`;
+      const cells = leg.marks.map((m) => `<td>${mark(m[n])}</td>`);
+      return `<tr class="${dead ? 'dead' : ''}">${N === 2 ? cells[0] + lbl + cells[1] : lbl + cells.join('')}</tr>`;
     }).join('')}</table>`;
   }
 
   function sheet(st) {
     // Feuille de match de la manche en cours : score de chaque volée et reste
     const { cfg, leg } = st;
-    if (cfg.mode !== '501') return '';
+    if (cfg.mode !== '501' || cfg.names.length !== 2) return '';
     const rows = [[], []];
     const rem = [cfg.startScore, cfg.startScore];
     for (const t of leg.turns) { rem[t.player] -= t.score; rows[t.player].push({ s: t.bust ? 'Bust' : t.score, r: rem[t.player] }); }
@@ -187,6 +190,7 @@ export function gameView(opts) {
 
   // Stats du match en direct (repliables)
   function liveStats(st) {
+    if (st.cfg.names.length !== 2) return '';
     const open = localStorage.getItem('dd.live') !== '0';
     return `<details class="live" id="live" ${open ? 'open' : ''}><summary><span>${esc(st.cfg.names[0])}</span><b>${t('Match stats')}</b><span>${esc(st.cfg.names[1])}</span></summary>
       <table class="cmp">${statRows(st.cfg, summarize(st, 0), summarize(st, 1))}</table></details>`;
@@ -195,6 +199,15 @@ export function gameView(opts) {
   function endPanel(st) {
     const { cfg } = st;
     const w = st.winner;
+    if (cfg.names.length !== 2) {
+      // 3 players: legs won and the main average for each.
+      const rows = cfg.names.map((n, i) => { const s = summarize(st, i); return `<tr><th>${esc(n)}</th><td>${st.legsWon[i]}</td><td>${cfg.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`; }).join('');
+      return `<div class="end">
+      <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div></div>
+      <table class="cmp three">${rows}</table>
+      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
+    </div>`;
+    }
     const a = summarize(st, 0), b = summarize(st, 1);
     return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>

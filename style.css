@@ -502,3 +502,44 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 @keyframes ld-fallback { to { visibility: visible; } }
 .ld-canvas { opacity: 0; }
 .ld-canvas.ld-ready { transition: opacity .35s ease; }
+
+/* Online: the board being thrown at and the opponent's webcam both big, side by side; mine small below. */
+.stage { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 132px; }
+.stage > .vbox { grid-row: 2; grid-column: span 2; }
+.stage > .vbox.focus { grid-row: 1; grid-column: 1 / 3; }
+.stage > .vbox.face.opp { grid-row: 1; grid-column: 3 / 5; }
+.stage > .vbox.face.opp .vl { font-size: 13px; padding: 5px 9px; }
+@media (max-width: 980px) {
+  .stage { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 52vh 40vh 110px; }
+  .stage > .vbox { grid-row: 3; grid-column: span 1; }
+  .stage > .vbox.focus { grid-row: 1; grid-column: 1 / -1; }
+  .stage > .vbox.face.opp { grid-row: 2; grid-column: 1 / -1; }
+}
+
+/* Game pages: the red background shows through slightly see-through dark panels. */
+:root { --panel: rgba(14, 9, 9, .72); --panel-2: rgba(26, 17, 16, .78); }
+.cam { overflow: hidden; }
+.cam video { touch-action: none; transition: transform .08s linear; }
+.vbox video { transition: transform .12s linear; }
+
+/* Player colours: 1 = red lacquer, 2 = dartboard green, 3 = steel; metallic on the name and score only. */
+.pl:nth-child(1) { --pc: #d8302a; --pm: linear-gradient(180deg, #ff8a7c 0%, #e0342c 45%, #8e1310 62%, #ff6e60 100%); }
+.pl:nth-child(2) { --pc: #1ea456; --pm: linear-gradient(180deg, #8ff0b4 0%, #22a95a 45%, #0b5e2e 62%, #6ee39a 100%); }
+.pl:nth-child(3) { --pc: #c9ccd0; --pm: linear-gradient(180deg, #f4f5f6 0%, #c9ccd0 45%, #8d9196 60%, #e6e8ea 100%); }
+.pl .pl-name, .pl .pl-score { background: var(--pm); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pl.active { background: linear-gradient(var(--pc), var(--pc)) top / 100% 3px no-repeat, var(--panel-2); }
+
+/* Videos take less room, the score side gets more. */
+.online { grid-template-columns: minmax(0, 1.25fr) minmax(460px, 1fr); }
+.stage { grid-template-rows: minmax(0, 1fr) 110px; }
+@media (max-width: 980px) { .online { grid-template-columns: 1fr; } .stage { grid-template-rows: 36vh 30vh 96px; } }
+
+/* 3 players */
+.three { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 10px; }
+.three [hidden] { display: none; }
+.board.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.board.n3 .pl-score { font-size: clamp(32px, 3.4vw, 44px); }
+.cricket.n3 th { width: 25%; }
+.cmp.three th { text-align: left; padding: 8px 10px; }
+.cmp.three td { text-align: right; padding: 8px 10px; }
+.seg [hidden] { display: none; }

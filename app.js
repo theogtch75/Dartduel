@@ -28,7 +28,7 @@ function qrImg(text) {
 function saveMatch(st, online) {
   const all = store.matches;
   if (all.some((m) => m.id === st.cfg.id)) return;
-  all.push({ id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, start: st.cfg.startScore, online, names: st.cfg.names, legsWon: st.legsWon, winner: st.winner, stats: [summarize(st, 0), summarize(st, 1)] });
+  all.push({ id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, start: st.cfg.startScore, online, names: st.cfg.names, legsWon: st.legsWon, winner: st.winner, stats: st.cfg.names.map((_, i) => summarize(st, i)) });
   store.matches = all;
 }
 
@@ -56,12 +56,15 @@ function opponents(me) {
   const opp = {};
   for (const m of store.matches) {
     const i = m.names.indexOf(me); if (i < 0) continue;
-    const o = 1 - i, name = m.names[o];
-    const r = opp[name] ||= { n: 0, w: 0, l: 0, local: 0, online: 0, myD: 0, myP: 0, thD: 0, thP: 0, last: 0 };
-    r.n++; if (m.winner === i) r.w++; else if (m.winner === o) r.l++;
-    if (m.online) r.online++; else r.local++;
-    if (m.mode === '501') { r.myD += m.stats[i]?.darts || 0; r.myP += m.stats[i]?.points || 0; r.thD += m.stats[o]?.darts || 0; r.thP += m.stats[o]?.points || 0; }
-    r.last = Math.max(r.last, m.date);
+    for (let o = 0; o < m.names.length; o++) {
+      if (o === i) continue;
+      const name = m.names[o];
+      const r = opp[name] ||= { n: 0, w: 0, l: 0, local: 0, online: 0, myD: 0, myP: 0, thD: 0, thP: 0, last: 0 };
+      r.n++; if (m.winner === i) r.w++; else if (m.winner === o) r.l++;
+      if (m.online) r.online++; else r.local++;
+      if (m.mode === '501') { r.myD += m.stats[i]?.darts || 0; r.myP += m.stats[i]?.points || 0; r.thD += m.stats[o]?.darts || 0; r.thP += m.stats[o]?.points || 0; }
+      r.last = Math.max(r.last, m.date);
+    }
   }
   const rows = Object.entries(opp).sort((a, b) => b[1].last - a[1].last).map(([n, r]) => `<tr data-o="${esc(n)}">
     <td class="nm">${esc(n)}</td>
@@ -90,9 +93,9 @@ function statsPage(selected) {
   const x = a.x01;
   const tile = (label, value, note = '') => `<div class="tile"><span class="lbl">${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
   const hist = store.matches.filter((m) => m.names.includes(me)).reverse().slice(0, 40).map((m) => {
-    const i = m.names.indexOf(me), o = 1 - i, s = m.stats[i] || {};
+    const i = m.names.indexOf(me), others = m.names.map((_, k) => k).filter((k) => k !== i), s = m.stats[i] || {};
     const won = m.winner === i;
-    return `<tr><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ` <span class="tag">${t('online')}</span>` : ''}</td><td>${t('vs')} ${esc(m.names[o])}</td><td class="res ${won ? 'w' : 'l'}">${won ? t('W') : t('L')} ${m.legsWon[i]}–${m.legsWon[o]}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`;
+    return `<tr><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ` <span class="tag">${t('online')}</span>` : ''}</td><td>${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}</td><td class="res ${won ? 'w' : 'l'}">${won ? t('W') : t('L')} ${m.legsWon[i]}–${others.map((o) => m.legsWon[o]).join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`;
   }).join('');
   body.innerHTML = `
     <div class="chips">${names.map((n) => `<button data-n="${esc(n)}" class="${n === me ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
@@ -126,7 +129,7 @@ window.dartInput = (s, m = 1) => currentDartSink?.({ t: 'd', s, m });
 function readSetup(el, names) {
   const mode = segVal(el, 'mode');
   const f = segVal(el, 'first');
-  return newConfig({ mode: mode === 'cricket' ? 'cricket' : '501', startScore: mode === '301' ? 301 : 501, legsToWin: +segVal(el, 'legs'), doubleOut: segVal(el, 'dout') === '1', names, firstPlayer: f === 'r' ? Math.round(Math.random()) : +f });
+  return newConfig({ mode: mode === 'cricket' ? 'cricket' : '501', startScore: mode === '301' ? 301 : 501, legsToWin: +segVal(el, 'legs'), doubleOut: segVal(el, 'dout') === '1', names, firstPlayer: f === 'r' ? Math.floor(Math.random() * names.length) : Math.min(+f, names.length - 1) });
 }
 
 // ---------- Partie locale ----------
@@ -136,16 +139,28 @@ function localGame() {
   const el = h(`<div class="page">
     <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Local')}</h2><span></span></header>
     <div class="card">
-      <div class="two"><label class="field"><span class="lbl">${t('Player 1')}</span><input id="n1" value="${esc(store.name)}" placeholder="${t('Player 1')}" maxlength="20"></label>
-      <label class="field"><span class="lbl">${t('Player 2')}</span><input id="n2" placeholder="${t('Player 2')}" maxlength="20"></label></div>
-      ${setupForm()}
-      <button class="primary block" id="go">Start match</button>
+      <div class="setup"><label class="lbl">${t('Players')}</label><div class="seg" data-name="np"><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button></div></div>
+      <div class="three"><label class="field"><span class="lbl">${t('Player 1')}</span><input id="n1" value="${esc(store.name)}" placeholder="${t('Player 1')}" maxlength="20"></label>
+      <label class="field"><span class="lbl">${t('Player 2')}</span><input id="n2" placeholder="${t('Player 2')}" maxlength="20"></label>
+      <label class="field" id="f3" hidden><span class="lbl">${t('Player 3')}</span><input id="n3" placeholder="${t('Player 3')}" maxlength="20"></label></div>
+      ${setupForm({ three: true })}
+      <button class="primary block" id="go">${t('Start match')}</button>
     </div>
   </div>`);
   wireSegs(el);
+  const np = () => +(segVal(el, 'np') || 2);
+  // Throws first: the third player's button only exists with 3 players.
+  const syncPlayers = () => {
+    el.querySelector('#f3').hidden = np() !== 3;
+    const b3 = el.querySelector('.seg[data-name="first"] [data-v="2"]');
+    if (b3) { b3.hidden = np() !== 3; if (b3.hidden && b3.classList.contains('on')) { b3.classList.remove('on'); el.querySelector('.seg[data-name="first"] [data-v="0"]').classList.add('on'); } }
+  };
+  el.querySelector('.seg[data-name="np"]').addEventListener('change', syncPlayers);
+  syncPlayers();
   el.querySelector('#back').onclick = home;
   el.querySelector('#go').onclick = () => {
     const names = [cleanName(el.querySelector('#n1').value, t('Player 1')), cleanName(el.querySelector('#n2').value, t('Player 2'))];
+    if (np() === 3) names.push(cleanName(el.querySelector('#n3').value, t('Player 3')));
     const state = { cfg: readSetup(el, names), events: [] };
     localStorage.setItem('dd.local', JSON.stringify(state));
     playLocal(state);
@@ -165,7 +180,7 @@ function playLocal(state) {
     onUndo: () => { state.events.pop(); persist(); gv.render(); },
     canInput: () => true,
     onSaveMatch: (st) => saveMatch(st, false),
-    onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: 1 - c.firstPlayer }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
+    onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: (c.firstPlayer + 1) % c.names.length }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
   });
   currentDartSink = push;
   page.append(gv.el);
@@ -176,7 +191,7 @@ function playLocal(state) {
 // ---------- Partie en ligne (ordinateur) ----------
 // room = clé dérivée (lien + mot de passe), link = secret du lien
 async function onlineGame(room, link, slot) {
-  setBg(false);
+  setBg(true);
   const isHost = slot === 'A';
   const myName = cleanName(store.name, isHost ? t('Player 1') : t('Player 2'));
   const state = { cfg: null, events: [], names: isHost ? [myName, t('Opponent')] : [t('Host'), myName] };
@@ -189,7 +204,7 @@ async function onlineGame(room, link, slot) {
     <section class="stage">
       <div class="vbox board focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
       <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">${t('My board')}</span><span class="vempty">${t('Scan the QR with your iPhone')}</span></div>
-      <div class="vbox face"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
+      <div class="vbox face opp" id="oppFaceBox"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
       <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
     </section>
     <aside class="side">
@@ -296,6 +311,12 @@ async function onlineGame(room, link, slot) {
     net = await startComputer({
       secret: room, slot, localStream, approve: isHost ? approve : undefined,
       onVideo: showVideo,
+      onView: (kind, v) => {
+        const vid = el.querySelector('#' + kind);
+        if (!vid) return;
+        vid.style.transformOrigin = `${(v.x * 100).toFixed(1)}% ${(v.y * 100).toFixed(1)}%`;
+        vid.style.transform = v.z > 1.01 ? `scale(${v.z.toFixed(3)})` : '';
+      },
       onStatus: (s) => setConn('warn', s),
       onConn: (ok) => {
         if (ok) setConn('ok', isHost ? t('Opponent connected') : t('Connected · waiting for the host'));
@@ -357,6 +378,36 @@ async function cameraMode(room, slot) { // room = clé dérivée
   let cam;
   try { cam = await startCamera({ secret: room, slot, stream, onStatus: (s) => stEl.textContent = s }); }
   catch (e) { stEl.textContent = t('Server unreachable: ') + (e.type || e.message); }
+  // Pinch to zoom on the phone (digital zoom); the computers mirror the same framing. Double tap resets.
+  const view = { z: 1, x: 0.5, y: 0.5 };
+  let lastSent = 0, sendT = null;
+  const applyView = () => {
+    video.style.transformOrigin = `${view.x * 100}% ${view.y * 100}%`;
+    video.style.transform = view.z > 1.01 ? `scale(${view.z})` : '';
+    const now = Date.now();
+    clearTimeout(sendT);
+    if (now - lastSent > 90) { lastSent = now; cam?.view(view); } else sendT = setTimeout(() => { lastSent = Date.now(); cam?.view(view); }, 90);
+  };
+  let pinch = null, lastTap = 0;
+  const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  video.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      const [a, b] = e.touches, r = video.getBoundingClientRect();
+      pinch = { d: dist(a, b), z: view.z };
+      if (view.z <= 1.01) { view.x = Math.min(1, Math.max(0, ((a.clientX + b.clientX) / 2 - r.left) / r.width)); view.y = Math.min(1, Math.max(0, ((a.clientY + b.clientY) / 2 - r.top) / r.height)); }
+    } else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTap < 300) { view.z = 1; view.x = view.y = 0.5; applyView(); }
+      lastTap = now;
+    }
+  }, { passive: true });
+  video.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    view.z = Math.min(4, Math.max(1, pinch.z * dist(e.touches[0], e.touches[1]) / pinch.d));
+    applyView();
+  }, { passive: false });
+  video.addEventListener('touchend', () => { if (pinch) { pinch = null; cam?.view(view); } });
   el.querySelector('#sw').onclick = async () => {
     if (devices.length < 2) return;
     idx = (idx + 1) % devices.length;
