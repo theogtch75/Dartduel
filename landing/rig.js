@@ -70,7 +70,7 @@ export function buildRig(lite) {
 
   // Red pinstripes, broken at the top (light arms), bottom (mark) and sides.
   const red = new THREE.MeshPhysicalMaterial({ color: 0xd0221d, emissive: 0x5a0606, roughness: 0.45, clearcoat: 0.4 });
-  const arcs = [[0.25, 1.2], [1.95, 1.2], [3.39, 1.2], [5.09, 0.95]];
+  const arcs = [[0.25, 1.2], [1.95, 1.2], [3.39, 1.0], [5.03, 1.01]];
   for (const [r0, r1] of [[2.94, 2.985], [3.05, 3.075]]) for (const [a, len] of arcs) {
     const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, lite ? 24 : 64, 1, a, len), red);
     m.position.z = FRONT + 0.025;
@@ -78,8 +78,8 @@ export function buildRig(lite) {
   }
   // Wordmark at the bottom of the surround.
   const wm = wordmark(lite);
-  const mark = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.43), new THREE.MeshPhysicalMaterial({ map: wm, transparent: true, roughness: 0.5 }));
-  mark.position.set(0, -2.95, FRONT + 0.03);
+  const mark = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.3), new THREE.MeshPhysicalMaterial({ map: wm, transparent: true, roughness: 0.5 }));
+  mark.position.set(0, -3.0, FRONT + 0.03);
   g.add(mark);
 
   // LED ring: a curved band in front of the board, LEDs on its inner face.
