@@ -453,12 +453,13 @@ button.primary:hover:not(:disabled) { background: #e2453a; border-color: #e2453a
 .route span { background: transparent; border-color: var(--line-2); }
 .pl.active { background: linear-gradient(var(--text), var(--text)) top / 100% 2px no-repeat, var(--panel-2); }
 
-/* Fond rouge et noir métallisé (acier brossé teinté), pour l'intro et derrière le menu */
+/* Background for the intro and the menu */
 :root {
+  /* Plain glossy red lacquer: one colour, a soft light reflection, darker edges. No stripes. */
   --metal:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, .022) 0 1px, rgba(0, 0, 0, .05) 1px 2px, transparent 2px 4px),
-    linear-gradient(115deg, transparent 22%, rgba(255, 210, 200, .07) 38%, transparent 52%, rgba(255, 210, 200, .045) 68%, transparent 80%),
-    linear-gradient(100deg, #040101 0%, #0b0202 38%, #3e0907 68%, #5a0d0a 82%, #1a0303 100%);
+    radial-gradient(120% 70% at 50% -10%, rgba(255, 120, 105, .30), rgba(255, 120, 105, 0) 60%),
+    radial-gradient(140% 120% at 50% 40%, rgba(0, 0, 0, 0) 45%, rgba(20, 0, 0, .55) 100%),
+    linear-gradient(180deg, #6e0b0c 0%, #560809 100%);
 }
 .bg { background: var(--metal); background-attachment: fixed; }
 .landing { background: var(--metal); }
@@ -478,3 +479,11 @@ img.ld-logo { display: block; width: clamp(300px, 46vw, 760px); height: auto; ma
   transform: rotate(45deg); animation: ld-hint 1.8s ease-in-out infinite; pointer-events: none; }
 @keyframes ld-hint { 0%, 100% { translate: 0 0; } 50% { translate: 0 8px; } }
 @media (prefers-reduced-motion: reduce) { .ld-hint { display: none; } }
+/* One page after the intro: one fixed metal background, and the menu slides over the stage's last screen. */
+.landing.ld-on { background: transparent; }
+.landing.ld-on .ld-track.ld-scroll { height: 420vh; height: 420svh; }
+.landing.ld-on .ld-static .ld-track.ld-scroll, .landing.ld-on.ld-static .ld-track.ld-scroll { height: 100vh; height: 100svh; }
+.landing.ld-on + .home#menu, .landing.ld-on ~ .home#menu { position: relative; z-index: 2; margin-top: -100vh; margin-top: -100svh; }
+.ld-l1 { transform-origin: left top; }
+/* Keep the red half of the logo readable on the red background. */
+img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 18px rgba(0, 0, 0, .35)); }

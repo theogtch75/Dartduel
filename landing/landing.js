@@ -32,7 +32,9 @@ export function mountLanding(root) {
   s.wall.visible = false;  // free space for the board to turn
   s.dart.visible = false;
 
-  const st = { spin: 0, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0 };
+  const st = { spin: 0, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0, up: 0 };
+  const layer = q('.ld-l1');
+  const TOP = 72, SMALL = 0.5; // logo's resting place above the menu, and its scale there
   const draw = () => {
     board.rotation.y = st.spin;
     // Portrait screens: pull back so the whole surround and light fit the width.
@@ -45,26 +47,40 @@ export function mountLanding(root) {
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
     canvas.style.opacity = st.fade;
+    place();
+  };
+  // Logo layer: centred during the intro, then it rises and shrinks to sit at the top of the menu (one page).
+  function place() {
     img.style.opacity = st.logo;
     img.style.transform = `translateY(${(1 - st.logo) * 14}px)`;
-  };
+    const u = st.up;
+    layer.style.top = `calc(${50 * (1 - u)}% + ${TOP * u}px)`;
+    layer.style.transform = `translateY(${-50 * (1 - u)}%) scale(${1 - (1 - SMALL) * u})`;
+  }
+  // Leave room for the small logo at the top of the menu.
+  const menu = document.getElementById('menu');
+  const room = () => { if (menu) menu.style.paddingTop = `${TOP + img.offsetHeight * SMALL + 36}px`; };
+  img.addEventListener('load', room);
 
   const hint = q('.ld-hint');
+  const skip = document.getElementById('skip');
   let done = false;
   const tl = gsap.timeline({ paused: true, onUpdate: () => {
     done = st.fade <= 0;
     canvas.style.visibility = done ? 'hidden' : '';
     hint.style.opacity = Math.max(0, 1 - tl.progress() * 12);
-    if (!done) draw(); else { img.style.opacity = st.logo; img.style.transform = `translateY(${(1 - st.logo) * 14}px)`; }
+    if (skip) skip.hidden = tl.progress() > 0.97;
+    if (!done) draw(); else place();
   } });
   // Scroll scrubs this: 360° with the camera closing in, then the board fades into the background.
   tl.to(st, { spin: Math.PI * 2, duration: 3.2, ease: 'power1.inOut' }, 0.1)
     .to(st, { cz: 3.4, cx: 0, cy: 0.05, duration: 3.2, ease: 'power2.in' }, 0.1)
     .to(st, { fade: 0, duration: 1.0, ease: 'power1.inOut' }, 2.6)
     .to(st, { logo: 1, duration: 0.9, ease: 'power2.out' }, 3.1)
-    .to({}, { duration: 0.6 }); // hold on the logo before the menu scrolls in
+    // Last screen of the track: the menu scrolls up over the stage while the logo moves to the top.
+    .to(st, { up: 1, duration: 1.7, ease: 'power1.inOut' }, 4.3);
 
-  const ro = new ResizeObserver(() => { s.resize(); if (!done) draw(); });
+  const ro = new ResizeObserver(() => { s.resize(); room(); if (!done) draw(); else place(); });
   ro.observe(canvas);
   s.resize();
   draw();
@@ -83,20 +99,17 @@ export function mountLanding(root) {
   }
 
   // Skip link: straight to the menu, and finish the intro.
-  const skip = document.getElementById('skip');
   if (skip) skip.onclick = (e) => {
     e.preventDefault();
     const menu = document.getElementById('menu');
     if (lenis) lenis.scrollTo(menu, { duration: 1.4 }); else menu.scrollIntoView();
     document.getElementById('name')?.focus({ preventScroll: true });
   };
-  const io = new IntersectionObserver(([e]) => { if (skip) skip.hidden = e.intersectionRatio < 0.05; }, { threshold: [0, 0.05, 0.2] });
-  io.observe(q('.ld-track'));
 
   // The home screen is replaced wholesale when a game starts: free everything as soon as we leave the DOM.
   const mo = new MutationObserver(() => {
     if (root.isConnected) return;
-    mo.disconnect(); ro.disconnect(); io.disconnect();
+    mo.disconnect(); ro.disconnect(); if (menu) menu.style.paddingTop = '';
     trig?.kill(); tl.kill();
     gsap.ticker.remove(tick); lenis?.destroy();
     s.dispose();
