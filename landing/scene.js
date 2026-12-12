@@ -143,10 +143,14 @@ export function createScene(canvas, { lite = false } = {}) {
   const dart = buildDart(lite, aniso);
   scene.add(dart);
   // Metals need something to reflect even in a dark room: give them the room env directly, brighter than the sisal gets.
-  const shiny = (root, k) => root.traverse((o) => { if (o.isMesh && o.material.metalness > 0.5) { o.material.envMap = envRT.texture; o.material.envMapIntensity = k; } });
+  const envMats = new Map();
+  const shiny = (root, k, metal = true) => root.traverse((o) => { if (o.isMesh && (o.material.metalness > 0.5) === metal) { o.material.envMap = envRT.texture; envMats.set(o.material, k); } });
   shiny(dart, 0.55);
+  shiny(dart, 0.3, false);
   shiny(board, 0.25);
-  dart.traverse((o) => { if (o.isMesh && o.material.metalness <= 0.5) { o.material.envMap = envRT.texture; o.material.envMapIntensity = 0.3; } });
+  // Room brightness 0..1 scales every reflection together, so the scene can start almost black.
+  const setRoom = (k) => { scene.environmentIntensity = 0.06 * k; for (const [m, base] of envMats) m.envMapIntensity = base * k; };
+  setRoom(1);
 
   // One spot above and slightly in front, like a board light in a dark room.
   const spot = new THREE.SpotLight(0xfff1de, 150, 0, 0.3, 0.8, 2);
@@ -188,5 +192,5 @@ export function createScene(canvas, { lite = false } = {}) {
     renderer.forceContextLoss();
   };
 
-  return { renderer, scene, camera, board, dart, spot, resize, render, dispose };
+  return { renderer, scene, camera, board, dart, spot, envRT, setRoom, resize, render, dispose };
 }

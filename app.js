@@ -377,11 +377,7 @@ function home() {
   const el = h(`<div class="homewrap">
   <a class="skip" href="#menu" id="skip">Skip to game</a>
   <section class="landing" id="landing">
-    <canvas class="ld-canvas" aria-hidden="true"></canvas>
-    <div class="ld-hero">
-      <h1 class="ld-title">DartDuel</h1>
-      <p class="ld-line">Online 1v1 darts. Each player streams their own board from an iPhone.</p>
-    </div>
+    <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1><p class="ld-line">Online 1v1 darts. Each player streams their own board from an iPhone.</p></div>
   </section>
   <div class="page home" id="menu">
     <label class="field"><span class="lbl">Your name</span><input id="name" value="${esc(store.name)}" placeholder="Name" maxlength="20"></label>
@@ -403,7 +399,8 @@ function home() {
     <p class="foot">Each player opens the site on their computer, then scans the QR code with an iPhone placed next to their board. Headphones prevent echo.</p>
   </div></div>`);
   el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').focus({ preventScroll: true }); };
-  import('./landing/landing.js').then((m) => m.mountLanding(el.querySelector('#landing'))).catch(() => el.querySelector('#landing').classList.add('ld-static'));
+  // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
+  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); } }).catch(() => {});
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
   const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = 'Pick a password with at least 8 characters.'; el.querySelector('#pwd').focus(); return null; } return p; };
