@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.min.js';
 import { RoomEnvironment, Font, TextGeometry, mergeGeometries } from '../vendor/three.min.js';
 import { BOARD, boardTextures, knurlTextures, wallNormal } from './textures.js';
 import digits from './digits.js';
+import { buildRig } from './rig.js';
 
 const SEG = Math.PI / 10;
 const FACE_Z = 0.19; // board is 38 mm deep, face sits at +19 mm
@@ -72,7 +73,7 @@ function buildBoard(lite, aniso) {
     t.translate(p.x, p.y, p.z);
     nums.push(t);
   }
-  const numbers = new THREE.Mesh(mergeGeometries(nums), new THREE.MeshPhysicalMaterial({ color: 0xd9dbdc, metalness: 1, roughness: 0.22 }));
+  const numbers = new THREE.Mesh(mergeGeometries(nums), new THREE.MeshPhysicalMaterial({ color: 0xf0f0f0, metalness: 0.7, roughness: 0.25 }));
   nums.forEach((p) => p.dispose());
   numbers.castShadow = !lite;
   g.add(numbers);
@@ -115,7 +116,7 @@ function buildDart(lite, aniso) {
   return dart;
 }
 
-export function createScene(canvas, { lite = false } = {}) {
+export function createScene(canvas, { lite = false, rig = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance', alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -144,6 +145,8 @@ export function createScene(canvas, { lite = false } = {}) {
 
   const board = buildBoard(lite, aniso);
   scene.add(board);
+  const rigged = rig ? buildRig(lite) : null;
+  if (rigged) board.add(rigged.group);
   const dart = buildDart(lite, aniso);
   scene.add(dart);
   // Metals need something to reflect even in a dark room: give them the room env directly, brighter than the sisal gets.
@@ -190,11 +193,12 @@ export function createScene(canvas, { lite = false } = {}) {
       }
     });
     spot.shadow.map?.dispose();
+    rigged?.dispose();
     envRT.dispose();
     pmrem.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   };
 
-  return { renderer, scene, camera, board, dart, wall, spot, envRT, setRoom, resize, render, dispose };
+  return { renderer, scene, camera, board, dart, wall, spot, rig: rigged, envRT, setRoom, resize, render, dispose };
 }

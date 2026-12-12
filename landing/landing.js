@@ -21,18 +21,20 @@ export function mountLanding(root) {
   const { url } = logoImage(Math.min(1400, Math.max(700, innerWidth * 0.45 * Math.min(2, devicePixelRatio || 1))), { lite });
   img.src = url;
 
-  const s = createScene(canvas, { lite });
+  const s = createScene(canvas, { lite, rig: true });
   const { camera, spot, renderer, scene, board } = s;
   renderer.setClearColor(0x000000, 0);
   scene.background = null; // the canvas is drawn over the metal background
   s.wall.visible = false;  // free space for the board to turn
   s.dart.visible = false;
 
-  const st = { spin: 0, cz: 11.5, cy: 0.3, light: 150, env: 1, fade: 1, logo: 0 };
+  const st = { spin: 0, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0 };
   const draw = () => {
     board.rotation.y = st.spin;
-    camera.position.set(0, st.cy, st.cz);
-    camera.lookAt(0, 0, 0);
+    // Portrait screens: pull back so the whole surround and light fit the width.
+    const k = Math.max(1, 1.25 / (canvas.clientWidth / Math.max(1, canvas.clientHeight)));
+    camera.position.set(st.cx * k, st.cy, st.cz * k);
+    camera.lookAt(0, 0.25, 0);
     spot.intensity = st.light;
     s.setRoom(st.env);
     camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
@@ -47,7 +49,7 @@ export function mountLanding(root) {
   const tl = gsap.timeline({ onUpdate: draw, onComplete: () => { done = true; canvas.style.visibility = 'hidden'; } });
   // 360° with the camera closing in, then the board fades into the background.
   tl.to(st, { spin: Math.PI * 2, duration: 3.2, ease: 'power2.inOut' }, 0.3)
-    .to(st, { cz: 3.4, cy: 0.05, duration: 3.2, ease: 'power2.in' }, 0.3)
+    .to(st, { cz: 3.4, cx: 0, cy: 0.05, duration: 3.2, ease: 'power2.in' }, 0.3)
     .to(st, { fade: 0, duration: 1.1, ease: 'power1.inOut' }, 2.9)
     .to(st, { logo: 1, duration: 0.9, ease: 'power2.out' }, 3.4);
 

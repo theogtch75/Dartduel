@@ -12,8 +12,8 @@ export const BOARD = {
 };
 
 const COL = {
-  black: [24, 22, 21], cream: [226, 212, 182],
-  red: [176, 30, 24], green: [22, 104, 58],
+  black: [20, 19, 19], cream: [234, 220, 188],
+  red: [206, 30, 34], green: [20, 150, 68],
   surround: [16, 15, 14],
 };
 
