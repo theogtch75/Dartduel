@@ -24,7 +24,8 @@
   --r: 6px;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 16px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+html { background: var(--bg); }
+body { margin: 0; min-height: 100%; background: transparent; color: var(--text); font: 16px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
 #app { min-height: 100vh; }
 h1, h2, h3 { margin: 0; font-family: var(--cond); font-weight: 600; letter-spacing: .01em; }
 p { margin: .3em 0; }
@@ -272,3 +273,22 @@ input::placeholder { color: var(--dim); }
 .live .cmp { margin-bottom: 8px; }
 .live .cmp td { font-size: 17px; padding: 4px 6px; }
 .live .cmp th { font-size: 12px; }
+
+/* Fond animé */
+.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+body.nobg .bg { display: none; }
+#app { position: relative; }
+.bgboard { position: absolute; width: 130vmax; height: 130vmax; left: 50%; top: 50%; margin: -65vmax 0 0 -65vmax; fill: none; stroke: #f1ece1; stroke-width: .12; opacity: .045; animation: spin 240s linear infinite; }
+.glow { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; filter: blur(60px); opacity: .16; }
+.glow.g1 { background: radial-gradient(circle, var(--red) 0%, transparent 65%); left: -15vmax; top: -20vmax; animation: drift1 38s ease-in-out infinite alternate; }
+.glow.g2 { background: radial-gradient(circle, var(--green) 0%, transparent 65%); right: -20vmax; bottom: -25vmax; animation: drift2 46s ease-in-out infinite alternate; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes drift1 { to { transform: translate(18vmax, 14vmax) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-16vmax, -12vmax) scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .bgboard, .glow { animation: none; } }
+.card { background: rgba(24, 23, 21, .88); backdrop-filter: blur(6px); }
+.opp tr { cursor: pointer; }
+.opp tr:hover td { background: rgba(255, 255, 255, .03); }
+.opp td.nm { font-weight: 600; }
+.opp td.n b { color: var(--text); font-weight: 600; }
+.opp .tag + .tag { margin-left: 4px; }
