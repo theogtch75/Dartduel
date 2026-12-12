@@ -23,8 +23,11 @@ export function mountLanding(root) {
 
   // Logo as a still image (transparent PNG), so the WebGL canvas can fade out on its own.
   const img = q('.ld-logo');
-  const { url } = logoImage(Math.min(1400, Math.max(700, innerWidth * 0.45 * Math.min(2, devicePixelRatio || 1))), { lite });
-  img.src = url;
+  // Rendered after the board's first frame, so the board shows as early as possible.
+  const makeLogo = () => {
+    const { url } = logoImage(Math.min(1400, Math.max(700, innerWidth * 0.45 * Math.min(2, devicePixelRatio || 1))), { lite });
+    img.src = url;
+  };
 
   const s = createScene(canvas, { lite, rig: true });
   const { camera, spot, renderer, scene, board } = s;
@@ -57,7 +60,7 @@ export function mountLanding(root) {
   // Logo layer: centred during the intro, then it rises and shrinks to sit at the top of the menu (one page).
   function place() {
     img.style.opacity = st.logo;
-    img.style.transform = `translateY(${(1 - st.logo) * 14}px)`;
+    img.style.transform = `translateY(${(1 - st.logo) * 60}vh)`;
     const u = st.up;
     layer.style.top = `calc(${50 * (1 - u)}% + ${TOP * u}px)`;
     layer.style.transform = `translateY(${-50 * (1 - u)}%) scale(${1 - (1 - SMALL) * u})`;
@@ -77,12 +80,13 @@ export function mountLanding(root) {
     if (skip) skip.hidden = tl.progress() > 0.97;
     if (!done) draw(); else place();
   } });
-  // Scroll scrubs this: 360° with the camera closing in, then the board fades into the background.
-  // Starts from the back (DartDuel mark), then a turn and a half to land on the face.
-  tl.to(st, { spin: Math.PI * 4, duration: 3.2, ease: 'power1.inOut' }, 0.1)
-    .to(st, { cz: 3.4, cx: 0, cy: 0.05, duration: 3.2, ease: 'power2.in' }, 0.1)
-    .to(st, { fade: 0, duration: 1.0, ease: 'power1.inOut' }, 2.6)
-    .to(st, { logo: 1, duration: 0.9, ease: 'power2.out' }, 3.1)
+  // Scroll scrubs this: from the back (DartDuel mark) a half turn to the face, then the board backs away
+  // into the distance and fades out, and the logo rises in from the bottom of the screen.
+  tl.to(st, { spin: Math.PI * 2, duration: 2.0, ease: 'power2.inOut' }, 0.1)
+    .to(st, { cx: 0, cy: 0.3, duration: 2.0, ease: 'power2.inOut' }, 0.1)
+    .to(st, { cz: 60, duration: 1.8, ease: 'power2.in' }, 2.2)
+    .to(st, { fade: 0, duration: 0.8, ease: 'power1.in' }, 3.1)
+    .to(st, { logo: 1, duration: 1.1, ease: 'power3.out' }, 3.3)
     // Last screen of the track: the menu scrolls up over the stage while the logo moves to the top.
     .to(st, { up: 1, duration: 1.7, ease: 'power1.inOut' }, 4.3);
 
@@ -90,6 +94,8 @@ export function mountLanding(root) {
   ro.observe(canvas);
   s.resize();
   draw();
+  canvas.classList.add('ld-ready');
+  setTimeout(makeLogo, 60);
   let lenis = null, trig = null;
   const tick = (time) => lenis?.raf(time * 1000);
   const still = location.hostname === 'localhost' && location.search.includes('still'); // dev: frame-by-frame capture
