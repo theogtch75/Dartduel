@@ -12,6 +12,7 @@
 // - Un appel vidéo entrant n'est décroché qu'après cette preuve ; un appel sortant part pistes coupées
 //   et ne s'allume qu'une fois la réponse vérifiée.
 // - Tout ce qui arrive du réseau est validé avant usage (voir app.js).
+import { t } from './i18n.js';
 /* global Peer, peerjs */
 
 const enc = new TextEncoder();
@@ -77,10 +78,10 @@ function makePeer(id, onStatus) {
       const p = new Peer(id, { debug: 0, ...peerOpts() });
       p.on('open', () => resolve(p));
       p.on('error', (e) => {
-        if (e.type === 'unavailable-id' && tries++ < 10) { onStatus?.('ID still in use, retrying…'); p.destroy(); setTimeout(attempt, 2500); }
+        if (e.type === 'unavailable-id' && tries++ < 10) { onStatus?.(t('ID still in use, retrying…')); p.destroy(); setTimeout(attempt, 2500); }
         else if (e.type === 'peer-unavailable') { /* l'autre n'est pas encore là : les boucles de reconnexion s'en chargent */ }
         else if (!p.open) reject(e);
-        else onStatus?.('Network error: ' + e.type);
+        else onStatus?.(t('Network error: ') + e.type);
       });
       p.on('disconnected', () => { if (!p.destroyed) setTimeout(() => { if (!p.destroyed) p.reconnect(); }, 1000); });
     };
@@ -118,7 +119,7 @@ async function secureNode(secret, myKey, allowed, onStatus) {
       if (!msg || msg.type !== 'auth') { (c.__q ||= []).length < 50 && c.__q.push(msg); return; }
       const fp = await until(() => remoteFp(c), 5000);
       const good = msg.id === c.peer && typeof msg.fp === 'string' && fp === msg.fp && await check(msg.mac, `d|${c.peer}|${myId}|${msg.fp}`);
-      if (!good) { onStatus?.('Connection refused: device not authenticated'); c.close(); return; }
+      if (!good) { onStatus?.(t('Connection refused: device not authenticated')); c.close(); return; }
       c.__ok = true;
       verified[c.peer] = c;
       onVerified?.(c);
@@ -153,7 +154,7 @@ async function secureNode(secret, myKey, allowed, onStatus) {
     (async () => {
       const rfp = await until(() => remoteFp(call), 20000);
       if (rfp && await mediaProven(target, rfp)) { call.__ok = true; clone.getTracks().forEach((t) => { t.enabled = true; }); }
-      else if (rfp) { onStatus?.('Video call dropped: device not authenticated'); call.close(); }
+      else if (rfp) { onStatus?.(t('Video call dropped: device not authenticated')); call.close(); }
     })();
     call.on('close', () => clone.getTracks().forEach((t) => t.stop()));
     return call;
@@ -189,7 +190,7 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
   me.on('call', async (call) => {
     if (!n.isAllowed(call.peer)) { call.close(); return; }
     // On attend que l'appareil se soit authentifié et ait prouvé l'empreinte de son appel.
-    if (!(await n.acceptCall(call))) { onStatus?.('Video call refused: device not authenticated'); call.close(); return; }
+    if (!(await n.acceptCall(call))) { onStatus?.(t('Video call refused: device not authenticated')); call.close(); return; }
     const k = keyOf[call.peer];
     if (approve && k[0] !== slot && !(await approve(k))) { call.close(); return; }
     const kind = k.endsWith('cam') ? (k[0] === slot ? 'myBoard' : 'oppBoard') : 'oppFace';
@@ -249,7 +250,7 @@ export async function startCamera({ secret, slot, stream, onStatus }) {
         calls[s] = call;
       }
       const ok = calls[s]?.peerConnection?.connectionState === 'connected' && calls[s].__ok;
-      st.push(`${s === slot ? 'My computer' : 'Opponent computer'}: ${ok ? 'connected, verified' : 'waiting'}`);
+      st.push(`${s === slot ? t('My computer') : t('Opponent computer')}: ${ok ? t('connected, verified') : t('waiting')}`);
     }
     onStatus?.(st.join(' · ') + (/refused|dropped/i.test(lastMsg) ? ' · ' + lastMsg : ''));
   };
