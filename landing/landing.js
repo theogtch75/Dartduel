@@ -1,6 +1,7 @@
 // Landing intro, driven by the scroll: a sticky stage inside a tall track. As the page scrolls,
 // the lit board turns a full 360° while the camera closes in, then fades out onto the red/black brushed-metal
 // background, where the 3D logo stays. Loaded on demand from the home screen only.
+import * as THREE from '../vendor/three.min.js';
 import { gsap, ScrollTrigger } from '../vendor/gsap.min.js';
 import Lenis from '../vendor/lenis.min.js';
 import { createScene } from './scene.js';
@@ -31,8 +32,12 @@ export function mountLanding(root) {
   scene.background = null; // the canvas is drawn over the metal background
   s.wall.visible = false;  // free space for the board to turn
   s.dart.visible = false;
+  // Soft room light from the viewer's side, so the back of the board reads as moulded plastic, not a black hole.
+  const fill = new THREE.DirectionalLight(0xfff3ea, 1.6);
+  fill.position.set(4, 5, 12);
+  scene.add(fill);
 
-  const st = { spin: 0, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0, up: 0 };
+  const st = { spin: Math.PI, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0, up: 0 };
   const layer = q('.ld-l1');
   const TOP = 72, SMALL = 0.5; // logo's resting place above the menu, and its scale there
   const draw = () => {
@@ -73,7 +78,8 @@ export function mountLanding(root) {
     if (!done) draw(); else place();
   } });
   // Scroll scrubs this: 360° with the camera closing in, then the board fades into the background.
-  tl.to(st, { spin: Math.PI * 2, duration: 3.2, ease: 'power1.inOut' }, 0.1)
+  // Starts from the back (DartDuel mark), then a turn and a half to land on the face.
+  tl.to(st, { spin: Math.PI * 4, duration: 3.2, ease: 'power1.inOut' }, 0.1)
     .to(st, { cz: 3.4, cx: 0, cy: 0.05, duration: 3.2, ease: 'power2.in' }, 0.1)
     .to(st, { fade: 0, duration: 1.0, ease: 'power1.inOut' }, 2.6)
     .to(st, { logo: 1, duration: 0.9, ease: 'power2.out' }, 3.1)

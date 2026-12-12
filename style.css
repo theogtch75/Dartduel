@@ -455,11 +455,11 @@ button.primary:hover:not(:disabled) { background: #e2453a; border-color: #e2453a
 
 /* Background for the intro and the menu */
 :root {
-  /* Plain glossy red lacquer: one colour, a soft light reflection, darker edges. No stripes. */
+  /* Glossy red lacquer fading to black on the left: soft light reflection, darker edges. No stripes. */
   --metal:
     radial-gradient(120% 70% at 50% -10%, rgba(255, 120, 105, .30), rgba(255, 120, 105, 0) 60%),
     radial-gradient(140% 120% at 50% 40%, rgba(0, 0, 0, 0) 45%, rgba(20, 0, 0, .55) 100%),
-    linear-gradient(180deg, #6e0b0c 0%, #560809 100%);
+    linear-gradient(115deg, #050101 0%, #1a0203 28%, #4a0708 58%, #6e0b0c 82%, #7a0d0e 100%);
 }
 .bg { background: var(--metal); background-attachment: fixed; }
 .landing { background: var(--metal); }

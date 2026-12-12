@@ -38,6 +38,26 @@ function backMark(lite) {
   return t;
 }
 
+function backTexture(lite) {
+  const N = lite ? 512 : 1024, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d'), m = N / 2;
+  const base = x.createRadialGradient(m * 0.85, m * 0.7, 0, m, m, m);
+  base.addColorStop(0, '#4a4a4e'); base.addColorStop(0.6, '#36363a'); base.addColorStop(1, '#2a2a2d');
+  x.fillStyle = base; x.fillRect(0, 0, N, N);
+  // Moulding steps: thin light/dark ring pairs.
+  for (const r of [0.93, 0.66, 0.34]) {
+    x.lineWidth = N * 0.004;
+    x.strokeStyle = 'rgba(255,255,255,.10)'; x.beginPath(); x.arc(m, m, m * r, 0, Math.PI * 2); x.stroke();
+    x.strokeStyle = 'rgba(0,0,0,.35)'; x.beginPath(); x.arc(m, m, m * r + N * 0.004, 0, Math.PI * 2); x.stroke();
+  }
+  // Fine grain.
+  const img = x.getImageData(0, 0, N, N), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = lite ? 2 : 8;
+  return t;
+}
+
 export function buildRig(lite) {
   const g = new THREE.Group();
   const disposeList = [];
@@ -57,9 +77,28 @@ export function buildRig(lite) {
   rim.rotation.x = Math.PI / 2; rim.position.z = -0.08;
   g.add(rim);
   // Back plate closing the surround, with the DartDuel mark seen during the spin.
-  const backPlate = new THREE.Mesh(new THREE.CircleGeometry(3.47, lite ? 96 : 192), new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: 0.6 }));
+  // Moulded anthracite plastic, not pure black: soft centre sheen, moulding steps, fine grain.
+  const bpTex = backTexture(lite);
+  const backPlate = new THREE.Mesh(new THREE.CircleGeometry(3.47, lite ? 96 : 192), new THREE.MeshPhysicalMaterial({
+    map: bpTex, bumpMap: bpTex, bumpScale: 0.6, roughness: 0.62, clearcoat: 0.25, clearcoatRoughness: 0.5,
+  }));
   backPlate.rotation.y = Math.PI; backPlate.position.z = -0.262;
   g.add(backPlate);
+  disposeList.push(bpTex);
+  // Steel hanging bracket at the top and four screws.
+  const steel = new THREE.MeshPhysicalMaterial({ color: 0xb9bdc2, metalness: 1, roughness: 0.32 });
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.34, 0.06), steel);
+  bracket.position.set(0, 1.75, -0.3);
+  g.add(bracket);
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.09, 0.02), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+  slot.position.set(0, 1.75, -0.335);
+  g.add(slot);
+  const screwGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.04, 24);
+  for (const [x, y] of [[-0.62, 1.75], [0.62, 1.75], [-1.9, -1.9], [1.9, -1.9]]) {
+    const sc = new THREE.Mesh(screwGeo, steel);
+    sc.rotation.x = Math.PI / 2; sc.position.set(x, y, -0.29);
+    g.add(sc);
+  }
   const bmTex = backMark(lite);
   const bm = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6 * 400 / 2048), new THREE.MeshPhysicalMaterial({
     map: bmTex, transparent: true, metalness: 0.55, roughness: 0.35, emissive: 0xffffff, emissiveMap: bmTex, emissiveIntensity: 0.55,
