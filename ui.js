@@ -199,6 +199,7 @@ export function gameView(opts) {
     const st = compute(cfg, events);
     lastSt = st;
     if (st.winner !== null) opts.onSaveMatch?.(st);
+    opts.onState?.(st);
     const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · double out' : '')}</span><span>Premier à ${cfg.legsToWin}</span><span>Manche ${st.legs.length}</span></div>`;
     root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
       ${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>${sheet(st)}`}`;

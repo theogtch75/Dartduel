@@ -153,12 +153,10 @@ async function onlineGame(room, link, slot) {
   $app.innerHTML = '';
   const el = h(`<div class="online">
     <section class="stage">
-      <div class="vbox main"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">Cible adverse</span><span class="vempty">La cible de ton adversaire apparaîtra ici</span></div>
-      <div class="thumbs">
-        <div class="vbox"><video id="oppFace" autoplay playsinline></video><span class="vl">Adversaire</span></div>
-        <div class="vbox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">Ma cible</span></div>
-        <div class="vbox"><video id="myFace" autoplay playsinline muted></video><span class="vl">Moi</span></div>
-      </div>
+      <div class="vbox board focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">Cible adverse</span><span class="vempty">La cible de ton adversaire apparaîtra ici</span></div>
+      <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">Ma cible</span><span class="vempty">Scanne le QR code avec ton iPhone</span></div>
+      <div class="vbox face"><video id="oppFace" autoplay playsinline></video><span class="vl">Adversaire</span></div>
+      <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">Moi</span></div>
     </section>
     <aside class="side">
       <header class="topbar"><button class="ghost" id="back">${icon.back}Quitter</button><span class="conn" id="conn"><i></i><span>Connexion…</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="Activer le son">${icon.sound}</button><button class="ghost icon" id="mic" title="Couper le micro">${icon.mic}</button></span></header>
@@ -199,6 +197,17 @@ async function onlineGame(room, link, slot) {
     if (stream) v.play().catch(() => { sndBtn.hidden = false; });
   };
   sndBtn.onclick = () => { el.querySelectorAll('video').forEach((v) => v.play().catch(() => {})); sndBtn.hidden = true; };
+
+  // La grande vue montre la cible du joueur qui lance ; l'autre cible passe en vignette.
+  const myIndex = isHost ? 0 : 1;
+  const focusBoard = (st) => {
+    const mine = st && st.winner === null && st.current === myIndex;
+    el.querySelector('#myBoardBox').classList.toggle('focus', mine);
+    el.querySelector('#oppBoardBox').classList.toggle('focus', !mine);
+    const oppName = st ? st.cfg.names[1 - myIndex] : 'adverse';
+    el.querySelector('#myBoardBox .vl').textContent = mine ? 'Ta cible · à toi de jouer' : 'Ma cible';
+    el.querySelector('#oppBoardBox .vl').textContent = st && !mine && st.winner === null ? `Cible de ${oppName} · son tour` : (st ? `Cible de ${oppName}` : 'Cible adverse');
+  };
 
   let net;
   // L'hôte valide qui entre : rien n'est envoyé ni reçu (score, vidéo, voix) avant son accord.
@@ -242,6 +251,7 @@ async function onlineGame(room, link, slot) {
     onUndo: () => isHost ? apply({ type: 'undo' }) : net?.send({ type: 'undo' }),
     canInput: () => isHost || !!net?.connected,
     onSaveMatch: (st) => saveMatch(st, true),
+    onState: (st) => focusBoard(st),
     onRematch: isHost ? () => { const c = state.cfg; startMatch(newConfig({ ...c, names: state.names.slice(), firstPlayer: 1 - c.firstPlayer })); } : undefined,
   });
   currentDartSink = (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev });
