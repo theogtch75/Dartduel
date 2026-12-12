@@ -462,3 +462,8 @@ else if (validSecret(room) && (slot === 'A' || slot === 'B')) {
   if (validKey(key)) onlineGame(key, room, slot); else passwordPage(room, slot);
 }
 else home();
+
+// Installable app: service worker for offline local games (not on localhost test ports other than the main one).
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
+}

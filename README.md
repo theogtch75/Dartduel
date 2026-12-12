@@ -33,3 +33,8 @@ Appli web pour jouer aux fléchettes 1 contre 1 en ligne (ou en local).
 ## Hébergement
 Doit être servi en HTTPS (obligatoire pour la caméra de l'iPhone) : GitHub Pages, Netlify, etc.
 Test local sur l'ordi seulement : `python3 -m http.server 8080` puis http://localhost:8080
+
+## Installer l'appli (icône)
+- iPhone : Safari > Partager > « Sur l'écran d'accueil ».
+- Mac : Safari > Fichier > « Ajouter au Dock » (ou Chrome > icône d'installation dans la barre d'adresse).
+Les parties locales marchent hors ligne (service worker `sw.js`, réseau d'abord, cache en secours ; rien de PeerJS n'est mis en cache).
