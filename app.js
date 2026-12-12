@@ -189,7 +189,7 @@ async function onlineGame(room, link, slot) {
     <section class="stage">
       <div class="vbox board focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
       <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">${t('My board')}</span><span class="vempty">${t('Scan the QR with your iPhone')}</span></div>
-      <div class="vbox face"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
+      <div class="vbox face opp" id="oppFaceBox"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
       <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
     </section>
     <aside class="side">
