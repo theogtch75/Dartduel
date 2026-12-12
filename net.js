@@ -5,13 +5,12 @@
 // - La salle est un secret aléatoire de ~131 bits, transmis uniquement dans le lien (après le #,
 //   donc jamais envoyé au serveur web). Les identifiants PeerJS sont des empreintes SHA-256 de ce
 //   secret : le serveur de mise en relation ne voit pas le secret et personne ne peut deviner les ids.
-// - Chaque appareil utilise un seul certificat WebRTC pour toutes ses connexions. Dès qu'un canal
-//   de données s'ouvre, chacun envoie HMAC(secret, id + empreinte de son certificat). Le receveur
-//   vérifie le HMAC et que l'empreinte correspond bien au certificat vu dans la connexion chiffrée.
-//   Un intermédiaire (même le serveur de mise en relation) ne peut donc ni se faire passer pour
-//   un joueur ni s'intercaler dans la connexion.
-// - Les appels vidéo ne sont acceptés / émis qu'avec des appareils vérifiés, et l'empreinte du
-//   certificat de l'appel vidéo doit être la même que celle vérifiée sur le canal de données.
+// - Chaque connexion WebRTC (données et vidéo) est authentifiée : chaque appareil envoie
+//   HMAC(clé de salle, ids + empreinte du certificat de SON côté de la connexion). Le receveur vérifie
+//   le HMAC et que l'empreinte correspond à celle qu'il voit vraiment dans la connexion chiffrée.
+//   Un intermédiaire (même le serveur de mise en relation) aurait une autre empreinte : il est rejeté.
+// - Un appel vidéo entrant n'est décroché qu'après cette preuve ; un appel sortant part pistes coupées
+//   et ne s'allume qu'une fois la réponse vérifiée.
 // - Tout ce qui arrive du réseau est validé avant usage (voir app.js).
 /* global Peer, peerjs */
 
@@ -50,20 +49,16 @@ async function hmacKey(secret) {
 }
 const fromHex = (h) => new Uint8Array((h.match(/../g) || []).map((x) => parseInt(x, 16)));
 
-// Empreinte SHA-256 d'un certificat, lue dans une offre SDP (fonctionne sur tous les navigateurs).
+// Empreinte SHA-256 du certificat DTLS, lue dans une description SDP.
 const sdpFp = (sdp) => (sdp || '').match(/a=fingerprint:sha-256 ([0-9A-Fa-f:]+)/)?.[1]?.toUpperCase() || null;
-async function certFingerprint(cert) {
-  const pc = new RTCPeerConnection({ certificates: [cert] });
-  pc.createDataChannel('x');
-  const offer = await pc.createOffer();
-  pc.close();
-  return sdpFp(offer.sdp);
-}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 15000, step = 150) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(step); } return fn(); }
 
 const alive = (pc) => pc && !['failed', 'closed', 'disconnected'].includes(pc.connectionState) && !['failed', 'closed'].includes(pc.iceConnectionState);
 // Connexion à refaire : morte, ou pas établie après 10 s (l'autre n'était pas en ligne).
 const stale = (c) => !c || (c.peerConnection && !alive(c.peerConnection)) || (c.peerConnection?.connectionState !== 'connected' && Date.now() - (c.__t || 0) > 10000);
 const stamp = (c) => { c.__t = Date.now(); return c; };
+const localFp = (c) => sdpFp(c.peerConnection?.localDescription?.sdp);
 const remoteFp = (c) => sdpFp(c.peerConnection?.remoteDescription?.sdp) || sdpFp(c.options?._payload?.sdp?.sdp);
 
 // Serveur de mise en relation local, uniquement pour les tests en local : ?peerhost=localhost:9000
@@ -75,12 +70,11 @@ function peerOpts() {
   return { host, port: +(port || 9000), path: '/', secure: false };
 }
 
-function makePeer(id, cert, onStatus) {
-  const config = { ...peerjs.util.defaultConfig, certificates: [cert] };
+function makePeer(id, onStatus) {
   return new Promise((resolve, reject) => {
     let tries = 0;
     const attempt = () => {
-      const p = new Peer(id, { debug: 0, config, ...peerOpts() });
+      const p = new Peer(id, { debug: 0, ...peerOpts() });
       p.on('open', () => resolve(p));
       p.on('error', (e) => {
         if (e.type === 'unavailable-id' && tries++ < 10) { onStatus?.('Identifiant encore occupé, nouvel essai…'); p.destroy(); setTimeout(attempt, 2500); }
@@ -95,54 +89,74 @@ function makePeer(id, cert, onStatus) {
 }
 
 // Base commune : identité, authentification des canaux de données, vérification des appels vidéo.
+// Chaque connexion WebRTC a son propre certificat (empreinte visible dans la SDP). Chaque appareil prouve,
+// par un HMAC calculé avec la clé de salle, l'empreinte de SON côté de chaque connexion. L'autre compare
+// avec l'empreinte qu'il voit réellement : un intermédiaire aurait forcément une autre empreinte.
 async function secureNode(secret, myKey, allowed, onStatus) {
   const ids = await roomIds(secret);
   const key = await hmacKey(secret);
-  const cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
-  const myFp = await certFingerprint(cert);
   const myId = ids[myKey];
-  const myMac = hex(await crypto.subtle.sign('HMAC', key, enc.encode(myId + '|' + myFp)));
   const keyOf = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
-  const peer = await makePeer(myId, cert, onStatus);
-  const verified = {}; // peerId -> empreinte vérifiée
-  const waiters = [];
+  const peer = await makePeer(myId, onStatus);
+  const verified = {}; // peerId -> canal de données vérifié
+  const mediaFps = {}; // peerId -> empreintes d'appels vidéo prouvées par l'autre
+  const sign = async (s) => hex(await crypto.subtle.sign('HMAC', key, enc.encode(s)));
+  const check = async (mac, s) => typeof mac === 'string' && /^[0-9a-f]{64}$/.test(mac) && crypto.subtle.verify('HMAC', key, fromHex(mac), enc.encode(s));
 
-  // Brancher un canal de données : envoie notre preuve, vérifie celle de l'autre.
   const wireData = (c, onVerified, onMsg) => {
-    c.on('open', () => c.send({ type: 'auth', id: myId, fp: myFp, mac: myMac }));
+    c.on('open', async () => {
+      const fp = await until(() => localFp(c), 5000);
+      c.send({ type: 'auth', id: myId, fp, mac: await sign(`d|${myId}|${c.peer}|${fp}`) });
+    });
     c.on('data', async (msg) => {
-      if (c.__ok) { onMsg?.(msg); return; }
-      if (!msg || msg.type !== 'auth' || typeof msg.fp !== 'string' || typeof msg.mac !== 'string') {
-        // message arrivé avant la fin de la vérification : mis de côté (pas traité tant que non vérifié)
-        (c.__q ||= []).length < 50 && c.__q.push(msg);
+      if (msg?.type === 'mfp') { // preuve d'empreinte d'un appel vidéo, reçue sur un canal déjà vérifié
+        if (c.__ok && typeof msg.fp === 'string' && await check(msg.mac, `m|${c.peer}|${myId}|${msg.fp}`)) (mediaFps[c.peer] ||= new Set()).add(msg.fp);
         return;
       }
-      const good = msg.id === c.peer && remoteFp(c) === msg.fp
-        && await crypto.subtle.verify('HMAC', key, fromHex(msg.mac), enc.encode(c.peer + '|' + msg.fp));
+      if (c.__ok) { onMsg?.(msg); return; }
+      if (!msg || msg.type !== 'auth') { (c.__q ||= []).length < 50 && c.__q.push(msg); return; }
+      const fp = await until(() => remoteFp(c), 5000);
+      const good = msg.id === c.peer && typeof msg.fp === 'string' && fp === msg.fp && await check(msg.mac, `d|${c.peer}|${myId}|${msg.fp}`);
       if (!good) { onStatus?.('Connexion refusée : appareil non authentifié'); c.close(); return; }
       c.__ok = true;
-      verified[c.peer] = msg.fp;
-      waiters.splice(0).forEach((w) => w());
+      verified[c.peer] = c;
       onVerified?.(c);
       (c.__q || []).splice(0).forEach((m) => onMsg?.(m));
     });
+    c.on('close', () => { if (verified[c.peer] === c) delete verified[c.peer]; });
   };
-  // Une connexion entrante n'est gardée que si elle vient d'un des appareils attendus de la salle.
+  // Envoie la preuve de l'empreinte de notre côté d'un appel vidéo, via le canal vérifié.
+  const proveMedia = async (call) => {
+    const fp = await until(() => localFp(call));
+    const d = verified[call.peer];
+    if (fp && d?.open) d.send({ type: 'mfp', fp, mac: await sign(`m|${myId}|${call.peer}|${fp}`) });
+  };
+  const mediaProven = (pid, fp) => until(() => fp && mediaFps[pid]?.has(fp), 10000);
   const isAllowed = (pid) => allowed.includes(keyOf[pid]);
-  // Vérifie qu'un appel vidéo vient bien d'un appareil authentifié (même certificat).
-  const callOk = (call) => verified[call.peer] && remoteFp(call) === verified[call.peer];
-  const whenVerified = (pid, ms = 10000) => new Promise((res) => {
-    if (verified[pid]) return res(true);
-    const t = setTimeout(() => res(!!verified[pid]), ms);
-    waiters.push(() => { if (verified[pid]) { clearTimeout(t); res(true); } });
-  });
-  // Pour un appel qu'on émet : on raccroche si le certificat de la réponse n'est pas le bon.
-  const guardOutgoing = (call) => {
-    const check = () => { if (call.peerConnection?.remoteDescription && !callOk(call)) { onStatus?.('Appel vidéo coupé : certificat inattendu'); call.close(); } };
-    call.peerConnection?.addEventListener('signalingstatechange', check);
-    call.on('stream', check);
+  const whenVerified = (pid, ms = 10000) => until(() => verified[pid]?.open, ms);
+
+  // Appel entrant : on ne décroche que si l'appelant a prouvé l'empreinte vue dans son offre.
+  const acceptCall = async (call) => {
+    if (!(await whenVerified(call.peer))) return false;
+    if (!(await mediaProven(call.peer, remoteFp(call)))) return false;
+    return true;
   };
-  return { peer, ids, keyOf, verified, wireData, isAllowed, callOk, whenVerified, guardOutgoing, myId };
+  // Appel sortant : la vidéo part avec les pistes coupées, rallumées seulement après vérification de la réponse.
+  const secureCall = (target, stream) => {
+    const clone = stream.clone();
+    clone.getTracks().forEach((t) => { t.enabled = false; });
+    const call = stamp(peer.call(target, clone));
+    call.__clone = clone;
+    proveMedia(call);
+    (async () => {
+      const rfp = await until(() => remoteFp(call), 20000);
+      if (rfp && await mediaProven(target, rfp)) { call.__ok = true; clone.getTracks().forEach((t) => { t.enabled = true; }); }
+      else if (rfp) { onStatus?.('Appel vidéo coupé : appareil non authentifié'); call.close(); }
+    })();
+    call.on('close', () => clone.getTracks().forEach((t) => t.stop()));
+    return call;
+  };
+  return { peer, ids, keyOf, verified, wireData, isAllowed, acceptCall, proveMedia, secureCall, myId };
 }
 
 // Ordinateur d'un joueur
@@ -172,13 +186,14 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
 
   me.on('call', async (call) => {
     if (!n.isAllowed(call.peer)) { call.close(); return; }
-    // On attend que l'appareil se soit authentifié sur le canal de données, puis on compare les certificats.
-    if (!(await n.whenVerified(call.peer)) || !n.callOk(call)) { onStatus?.('Appel vidéo refusé : appareil non authentifié'); call.close(); return; }
+    // On attend que l'appareil se soit authentifié et ait prouvé l'empreinte de son appel.
+    if (!(await n.acceptCall(call))) { onStatus?.('Appel vidéo refusé : appareil non authentifié'); call.close(); return; }
     const k = keyOf[call.peer];
     if (approve && k[0] !== slot && !(await approve(k))) { call.close(); return; }
     const kind = k.endsWith('cam') ? (k[0] === slot ? 'myBoard' : 'oppBoard') : 'oppFace';
     if (k.endsWith('pc')) { faceCall?.close(); faceCall = call; call.answer(localStream || undefined); }
     else { camCalls[k]?.close(); camCalls[k] = call; call.answer(); }
+    n.proveMedia(call);
     call.on('stream', (s) => onVideo?.(kind, s));
     call.on('close', () => onVideo?.(kind, null));
   });
@@ -189,10 +204,9 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
     const tick = () => {
       if (me.destroyed) return;
       if (!dataConn?.open && stale(dataConn)) { dataConn?.close(); setData(stamp(me.connect(target, { reliable: true }))); }
-      if (n.verified[target] && dataConn?.__ok && localStream && stale(faceCall)) {
+      if (dataConn?.__ok && localStream && stale(faceCall)) {
         faceCall?.close();
-        faceCall = stamp(me.call(target, localStream));
-        n.guardOutgoing(faceCall);
+        faceCall = n.secureCall(target, localStream);
         faceCall.on('stream', (s) => onVideo?.('oppFace', s));
         faceCall.on('close', () => onVideo?.('oppFace', null));
       }
@@ -228,12 +242,11 @@ export async function startCamera({ secret, slot, stream, onStatus }) {
       const c = calls[s];
       if (d.__ok && (stale(c) || c.__stream !== current)) {
         c?.close();
-        const call = stamp(me.call(target, current));
+        const call = n.secureCall(target, current);
         call.__stream = current;
-        n.guardOutgoing(call);
         calls[s] = call;
       }
-      const ok = calls[s]?.peerConnection?.connectionState === 'connected' && n.callOk(calls[s]);
+      const ok = calls[s]?.peerConnection?.connectionState === 'connected' && calls[s].__ok;
       st.push(`${s === slot ? 'Mon ordi' : 'Ordi adverse'} : ${ok ? 'connecté, vérifié' : 'en attente'}`);
     }
     onStatus?.(st.join(' · ') + (/refus|coupé/i.test(lastMsg) ? ' · ' + lastMsg : ''));
