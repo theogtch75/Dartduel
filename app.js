@@ -3,16 +3,8 @@ import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriv
 import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
 
 const $app = document.getElementById('app');
-// Fond animé : dégradé rouge et noir façon club, fléchettes qui traversent l'écran.
-// Coupé pendant une partie en ligne et sur le téléphone ; sans fléchettes pendant une partie locale.
-(() => {
-  const dart = '<svg viewBox="0 0 140 20"><polygon class="fl" points="0,1 30,8 30,12 0,19 8,10"/><rect class="sh" x="28" y="9" width="44" height="2"/><rect class="br" x="70" y="6.5" width="34" height="7" rx="2"/><path class="br2" d="M76 6.5v7M82 6.5v7M88 6.5v7M94 6.5v7"/><polygon class="tp" points="104,8.5 140,10 104,11.5"/></svg>';
-  const darts = Array.from({ length: 7 }, (_, i) => `<div class="dart d${i}"><i class="trail"></i>${dart}</div>`).join('');
-  const bg = document.createElement('div');
-  bg.className = 'bg';
-  bg.innerHTML = `<div class="haze h1"></div><div class="haze h2"></div><div class="haze h3"></div><div class="grain"></div>${darts}`;
-  document.body.prepend(bg);
-})();
+// Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
+(() => { const bg = document.createElement('div'); bg.className = 'bg'; document.body.prepend(bg); })();
 const setBg = (mode) => { document.body.classList.toggle('nobg', mode === false); document.body.classList.toggle('calm', mode === 'calm'); };
 // Le secret de la salle est toujours après le # : il n'est jamais envoyé au serveur web.
 const params = new URLSearchParams(location.hash.slice(1));
@@ -383,18 +375,13 @@ function home() {
   const hasLocal = !!localStorage.getItem('dd.local');
   setBg(true);
   const el = h(`<div class="homewrap">
-  <section class="hero">
-    <div class="hero-in">
-      <div class="kicker">Darts · one on one</div>
-      <h1 class="hero-t">Dart<span>Duel</span></h1>
-      <p class="hero-p">Your board, their board, head to head. Play online with a live feed of each board, or locally on the same one.</p>
-      <ul class="hero-f">
-        <li><b>Live</b><span>Board feed from your iPhone, webcam and voice</span></li>
-        <li><b>501 · Cricket</b><span>Checkout suggestions, score by visit or by dart</span></li>
-        <li><b>Stats</b><span>Average, checkout %, 180s, head to head</span></li>
-      </ul>
+  <a class="skip" href="#menu" id="skip">Skip to game</a>
+  <section class="landing" id="landing">
+    <canvas class="ld-canvas" aria-hidden="true"></canvas>
+    <div class="ld-hero">
+      <h1 class="ld-title">DartDuel</h1>
+      <p class="ld-line">Online 1v1 darts. Each player streams their own board from an iPhone.</p>
     </div>
-    <button class="scroll-cue" id="cue" aria-label="Scroll to the menu"><span>Play</span><svg viewBox="0 0 24 24" class="ic"><path d="M6 9l6 6 6-6"/></svg></button>
   </section>
   <div class="page home" id="menu">
     <label class="field"><span class="lbl">Your name</span><input id="name" value="${esc(store.name)}" placeholder="Name" maxlength="20"></label>
@@ -415,7 +402,8 @@ function home() {
     <button class="ghost block" id="stats">Stats</button>
     <p class="foot">Each player opens the site on their computer, then scans the QR code with an iPhone placed next to their board. Headphones prevent echo.</p>
   </div></div>`);
-  el.querySelector('#cue').onclick = () => el.querySelector('#menu').scrollIntoView({ behavior: 'smooth' });
+  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').focus({ preventScroll: true }); };
+  import('./landing/landing.js').then((m) => m.mountLanding(el.querySelector('#landing'))).catch(() => el.querySelector('#landing').classList.add('ld-static'));
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
   const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = 'Pick a password with at least 8 characters.'; el.querySelector('#pwd').focus(); return null; } return p; };

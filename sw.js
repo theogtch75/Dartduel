@@ -1,11 +1,13 @@
 // DartDuel service worker: keeps the app shell available offline (local games).
 // Network first so updates show up straight away; cache only as a fallback.
 // Only same-origin GET requests are handled: signaling (PeerJS) and media never touch the cache.
-const CACHE = 'dartduel-v1';
+const CACHE = 'dartduel-v2';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'game.js', 'ui.js', 'net.js',
   'vendor/peerjs.min.js', 'vendor/qrcode.js', 'manifest.webmanifest',
-  'fonts/SpaceGrotesk.woff2', 'fonts/ChakraPetch-500.woff2', 'fonts/ChakraPetch-600.woff2', 'fonts/ChakraPetch-700.woff2',
+  'fonts/InterTight.woff2', 'fonts/JetBrainsMono-400.woff2', 'fonts/JetBrainsMono-500.woff2',
+  'vendor/three.min.js', 'vendor/gsap.min.js', 'vendor/lenis.min.js',
+  'landing/landing.js', 'landing/scene.js', 'landing/textures.js', 'landing/digits.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
 ];
 
