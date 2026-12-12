@@ -124,7 +124,8 @@ export function gameView(opts) {
         const rem = leg.remaining[p];
         main = rem;
         sub = `<span>${t('Avg')} <b>${fmt(s.avg, 1)}</b></span><span>${t('Darts')} <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span><span>${t('Last')} <b>${lastTurn ? (lastTurn.bust ? t('Bust') : lastTurn.score) : '–'}</b></span>`;
-        const co = active && cfg.doubleOut ? checkout(rem, 3 - leg.turn.length) : (active && !cfg.doubleOut ? null : null);
+        // Finish shown for every player as soon as it exists, not only on their turn.
+        const co = cfg.doubleOut && playing ? checkout(rem, active ? 3 - leg.turn.length : 3) : null;
         extra = `<div class="route">${co ? co.map((d) => `<span>${dartLabel(d)}</span>`).join('') : ''}</div>`;
       } else {
         main = leg.points[p];
