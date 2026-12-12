@@ -236,7 +236,7 @@ export async function startCamera({ secret, slot, stream, onStatus }) {
       const ok = calls[s]?.peerConnection?.connectionState === 'connected' && n.callOk(calls[s]);
       st.push(`${s === slot ? 'Mon ordi' : 'Ordi adverse'} : ${ok ? 'connecté, vérifié' : 'en attente'}`);
     }
-    onStatus?.(st.join(' · ') + (lastMsg.startsWith('⚠️') ? ' · ' + lastMsg : ''));
+    onStatus?.(st.join(' · ') + (/refus|coupé/i.test(lastMsg) ? ' · ' + lastMsg : ''));
   };
   tick();
   setInterval(tick, 3000);
