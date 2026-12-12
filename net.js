@@ -109,8 +109,9 @@ async function secureNode(secret, myKey, allowed, onStatus) {
       c.send({ type: 'auth', id: myId, fp, mac: await sign(`d|${myId}|${c.peer}|${fp}`) });
     });
     c.on('data', async (msg) => {
-      if (msg?.type === 'mfp') { // preuve d'empreinte d'un appel vidéo, reçue sur un canal déjà vérifié
-        if (c.__ok && typeof msg.fp === 'string' && await check(msg.mac, `m|${c.peer}|${myId}|${msg.fp}`)) (mediaFps[c.peer] ||= new Set()).add(msg.fp);
+      if (msg?.type === 'mfp') { // preuve d'empreinte d'un appel vidéo (gardée de côté tant que le canal n'est pas vérifié)
+        if (!c.__ok) { (c.__mq ||= []).length < 10 && c.__mq.push(msg); return; }
+        if (typeof msg.fp === 'string' && await check(msg.mac, `m|${c.peer}|${myId}|${msg.fp}`)) (mediaFps[c.peer] ||= new Set()).add(msg.fp);
         return;
       }
       if (c.__ok) { onMsg?.(msg); return; }
@@ -121,6 +122,7 @@ async function secureNode(secret, myKey, allowed, onStatus) {
       c.__ok = true;
       verified[c.peer] = c;
       onVerified?.(c);
+      for (const m of (c.__mq || []).splice(0)) if (typeof m.fp === 'string' && await check(m.mac, `m|${c.peer}|${myId}|${m.fp}`)) (mediaFps[c.peer] ||= new Set()).add(m.fp);
       (c.__q || []).splice(0).forEach((m) => onMsg?.(m));
     });
     c.on('close', () => { if (verified[c.peer] === c) delete verified[c.peer]; });
