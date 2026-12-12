@@ -543,3 +543,14 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .cmp.three th { text-align: left; padding: 8px 10px; }
 .cmp.three td { text-align: right; padding: 8px 10px; }
 .seg [hidden] { display: none; }
+
+/* Phone and invite: more air between the QR and the steps. */
+.qrrow { gap: 22px; }
+.qrrow .steps { padding-left: 30px; }
+.qrrow .warnq { margin-left: 30px; }
+/* Side panel: thin, discreet scrollbar that does not sit on the content. */
+.side { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent; padding-right: 12px; }
+.side::-webkit-scrollbar { width: 6px; }
+.side::-webkit-scrollbar-track { background: transparent; }
+.side::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 3px; }
+.side::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .28); }
