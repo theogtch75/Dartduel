@@ -12,6 +12,8 @@ export const icon = {
   mic: '<svg viewBox="0 0 24 24" class="ic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
   micOff: '<svg viewBox="0 0 24 24" class="ic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3M4 4l16 16"/></svg>',
   lock: '<svg viewBox="0 0 24 24" class="ic"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
+  keypad: '<svg viewBox="0 0 24 24" class="ic"><rect x="4" y="3" width="4" height="4" rx="1"/><rect x="10" y="3" width="4" height="4" rx="1"/><rect x="16" y="3" width="4" height="4" rx="1"/><rect x="4" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="16" y="10" width="4" height="4" rx="1"/><rect x="4" y="17" width="4" height="4" rx="1"/><rect x="10" y="17" width="4" height="4" rx="1"/><rect x="16" y="17" width="4" height="4" rx="1"/></svg>',
+  darts: '<svg viewBox="0 0 24 24" class="ic"><path d="M5 9v12M12 9v12M19 9v12"/><path d="M3 3l2 6 2-6M10 3l2 6 2-6M17 3l2 6 2-6"/></svg>',
   sound: '<svg viewBox="0 0 24 24" class="ic"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 010 6"/></svg>',
 };
 
@@ -167,7 +169,7 @@ export function gameView(opts) {
     if (ask) {
       return `<div class="ask"><div class="ask-t">${ask.title}</div><div class="ask-o">${ask.opts.map((o) => `<button data-ask="${o}">${o}</button>`).join('')}</div><button class="ghost" id="askcancel">Retour</button></div>`;
     }
-    const switcher = cfg.mode === '501' ? `<div class="seg small" id="modesw"><button data-v="visit" class="${mode === 'visit' ? 'on' : ''}">Score de la volée</button><button data-v="dart" class="${mode === 'dart' ? 'on' : ''}">Fléchette par fléchette</button></div>` : '';
+    const switcher = cfg.mode === '501' ? `<div class="seg small icons" id="modesw"><button data-v="visit" class="${mode === 'visit' ? 'on' : ''}" title="Score de la volée" aria-label="Score de la volée">${icon.keypad}</button><button data-v="dart" class="${mode === 'dart' ? 'on' : ''}" title="Fléchette par fléchette" aria-label="Fléchette par fléchette">${icon.darts}</button></div>` : '';
     if (cfg.mode === '501' && mode === 'visit') {
       return `${switcher}
         <div class="entry"><span class="entry-v ${typed ? '' : 'ph'}">${typed || 'Score'}</span><span class="entry-msg">${esc(flash)}</span></div>
@@ -180,6 +182,13 @@ export function gameView(opts) {
       <div class="mult">${[1, 2, 3].map((m) => `<button data-m="${m}" class="${mult === m ? 'on' : ''} m${m}" ${dis}>${['Simple', 'Double', 'Triple'][m - 1]}</button>`).join('')}</div>
       <div class="pad ${cfg.mode === 'cricket' ? 'cr' : ''}">${nums.map((n) => `<button data-s="${n}" ${dis}>${n}</button>`).join('')}<button data-s="25" ${dis || (mult === 3 ? 'disabled' : '')}>${mult === 2 ? 'Bull' : '25'}</button><button data-s="0" class="miss" ${dis}>Raté</button></div>
       <div class="row-actions">${undoBtn}<button class="ghost" id="next" ${!can || !leg.turn.length ? 'disabled' : ''}>Valider la volée</button></div>`;
+  }
+
+  // Stats du match en direct (repliables)
+  function liveStats(st) {
+    const open = localStorage.getItem('dd.live') !== '0';
+    return `<details class="live" id="live" ${open ? 'open' : ''}><summary><span>${esc(st.cfg.names[0])}</span><b>Stats du match</b><span>${esc(st.cfg.names[1])}</span></summary>
+      <table class="cmp">${statRows(st.cfg, summarize(st, 0), summarize(st, 1))}</table></details>`;
   }
 
   function endPanel(st) {
@@ -202,13 +211,14 @@ export function gameView(opts) {
     opts.onState?.(st);
     const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · double out' : '')}</span><span>Premier à ${cfg.legsToWin}</span><span>Manche ${st.legs.length}</span></div>`;
     root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
-      ${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>${sheet(st)}`}`;
+      ${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>${liveStats(st)}${sheet(st)}`}`;
     wire(st);
   }
 
   function wire(st) {
     const $ = (s) => root.querySelector(s);
     $('#undo')?.addEventListener('click', () => { ask = null; typed = ''; opts.onUndo(); });
+    $('#live')?.addEventListener('toggle', (e) => localStorage.setItem('dd.live', e.target.open ? '1' : '0'));
     $('#rematch')?.addEventListener('click', () => opts.onRematch());
     $('#next')?.addEventListener('click', () => send({ t: 'n' }));
     $('#askcancel')?.addEventListener('click', () => { ask = null; render(); });

@@ -261,3 +261,14 @@ input::placeholder { color: var(--dim); }
 .side .entry-v { font-size: 36px; }
 .side .sheet { font-size: 15px; }
 .vbox.face video { object-fit: cover; }
+.seg.icons { align-self: flex-start; }
+.seg.icons button { flex: none; width: 56px; padding: 7px 0; }
+.seg.icons .ic { width: 20px; height: 20px; }
+.live { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; }
+.live summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; padding: 10px 0; font-size: 13px; color: var(--muted); }
+.live summary::-webkit-details-marker { display: none; }
+.live summary b { font: 600 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--text); }
+.live summary span:last-child { text-align: right; }
+.live .cmp { margin-bottom: 8px; }
+.live .cmp td { font-size: 17px; padding: 4px 6px; }
+.live .cmp th { font-size: 12px; }
