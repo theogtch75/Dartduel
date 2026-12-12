@@ -164,7 +164,7 @@ async function secureNode(secret, myKey, allowed, onStatus) {
 
 // Ordinateur d'un joueur
 // approve(k) : appelé (côté hôte) avant d'accepter la vidéo d'un appareil adverse ('Bpc' ou 'Bcam').
-export async function startComputer({ secret, slot, localStream, onVideo, onData, onStatus, onConn, approve }) {
+export async function startComputer({ secret, slot, localStream, onVideo, onData, onStatus, onConn, approve, onView }) {
   const other = slot === 'A' ? 'B' : 'A';
   const allowed = [other + 'pc', 'Acam', 'Bcam'];
   const n = await secureNode(secret, slot + 'pc', allowed, onStatus);
@@ -184,7 +184,16 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
     if (!n.isAllowed(c.peer)) { c.close(); return; }
     const k = keyOf[c.peer];
     if (k.endsWith('pc')) { dataConn?.close(); setData(c); }
-    else { camData[k]?.close(); camData[k] = c; n.wireData(c); }
+    else {
+      camData[k]?.close(); camData[k] = c;
+      // Only message a phone may send: its zoom (z) and zoom centre (x, y), mirrored on this screen.
+      n.wireData(c, null, (m) => {
+        if (m?.type !== 'view') return;
+        const z = Number(m.z), x = Number(m.x), y = Number(m.y);
+        if (![z, x, y].every(Number.isFinite)) return;
+        onView?.(k[0] === slot ? 'myBoard' : 'oppBoard', { z: Math.min(4, Math.max(1, z)), x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
+      });
+    }
   });
 
   me.on('call', async (call) => {
@@ -256,5 +265,9 @@ export async function startCamera({ secret, slot, stream, onStatus }) {
   };
   tick();
   setInterval(tick, 3000);
-  return { setStream: (s) => { current = s; tick(); } };
+  return {
+    setStream: (s) => { current = s; tick(); },
+    // Zoom shown on the phone, sent to both computers so they display the same framing.
+    view: (v) => { for (const s of ['A', 'B']) { const d = data[s]; if (d?.open && d.__ok) d.send({ type: 'view', z: v.z, x: v.x, y: v.y }); } },
+  };
 }

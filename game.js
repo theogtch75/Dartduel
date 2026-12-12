@@ -23,9 +23,11 @@ function emptyStats() {
 }
 
 function newLeg(cfg, starter) {
-  const leg = { starter, current: starter, turn: [], turns: [], winner: null, darts: [0, 0], visits: [0, 0] };
-  if (cfg.mode === '501') leg.remaining = [cfg.startScore, cfg.startScore];
-  else { leg.marks = [{}, {}]; leg.points = [0, 0]; for (const n of CRICKET_NUMS) { leg.marks[0][n] = 0; leg.marks[1][n] = 0; } }
+  const N = cfg.names.length;
+  const arr = (v) => Array.from({ length: N }, () => (typeof v === 'function' ? v() : v));
+  const leg = { starter, current: starter, turn: [], turns: [], winner: null, darts: arr(0), visits: arr(0) };
+  if (cfg.mode === '501') leg.remaining = arr(cfg.startScore);
+  else { leg.marks = arr(() => Object.fromEntries(CRICKET_NUMS.map((n) => [n, 0]))); leg.points = arr(0); }
   return leg;
 }
 
@@ -35,7 +37,8 @@ export const dartValue = (d) => d.s * d.m;
 export const onDouble = (r) => (r <= 40 && r >= 2 && r % 2 === 0) || r === 50;
 
 export function compute(cfg, events) {
-  const st = { cfg, legsWon: [0, 0], legs: [], stats: [emptyStats(), emptyStats()], winner: null };
+  const N = cfg.names.length; // 2 or 3 players
+  const st = { cfg, legsWon: Array(N).fill(0), legs: [], stats: Array.from({ length: N }, emptyStats), winner: null };
   let leg = newLeg(cfg, cfg.firstPlayer);
   st.legs.push(leg);
 
@@ -59,7 +62,7 @@ export function compute(cfg, events) {
     leg.visits[p]++;
     leg.turns.push({ player: p, darts: darts.slice(), total, score, bust, nd: n });
     leg.turn = [];
-    if (leg.winner === null) leg.current = 1 - p;
+    if (leg.winner === null) leg.current = (p + 1) % N;
   };
 
   const winLeg = (p, turnOpts) => {
@@ -69,7 +72,7 @@ export function compute(cfg, events) {
     endTurn(turnOpts);
     st.stats[p].wonLegDarts.push(leg.darts[p]);
     if (st.legsWon[p] >= cfg.legsToWin) { st.winner = p; return; }
-    leg = newLeg(cfg, (cfg.firstPlayer + st.legs.length) % 2);
+    leg = newLeg(cfg, (cfg.firstPlayer + st.legs.length) % N);
     st.legs.push(leg);
   };
 
@@ -119,16 +122,16 @@ export function compute(cfg, events) {
       }
     } else {
       if (CRICKET_NUMS.includes(d.s)) {
-        const o = 1 - p;
+        const others = [...Array(N).keys()].filter((i) => i !== p);
         const mine = leg.marks[p][d.s];
         const closing = Math.min(d.m, Math.max(0, 3 - mine));
         leg.marks[p][d.s] = mine + closing;
         const extra = d.m - closing;
-        const scoring = extra > 0 && leg.marks[o][d.s] < 3;
+        const scoring = extra > 0 && others.some((o) => leg.marks[o][d.s] < 3);
         if (scoring) leg.points[p] += extra * d.s;
         s.marks += closing + (scoring ? extra : 0);
         const allClosed = CRICKET_NUMS.every((n) => leg.marks[p][n] >= 3);
-        if (allClosed && leg.points[p] >= leg.points[o]) { winLeg(p); continue; }
+        if (allClosed && others.every((o) => leg.points[p] >= leg.points[o])) { winLeg(p); continue; }
       }
     }
     if (leg.turn.length >= 3) endTurn();
@@ -233,8 +236,8 @@ export function cleanConfig(c) {
     startScore: Number(c.startScore) === 301 ? 301 : 501,
     legsToWin: Number.isInteger(legs) && legs >= 1 && legs <= 7 ? legs : 3,
     doubleOut: c.doubleOut !== false,
-    firstPlayer: c.firstPlayer === 1 ? 1 : 0,
-    names: [cleanName(c.names?.[0], 'Player 1'), cleanName(c.names?.[1], 'Player 2')],
+    names: (Array.isArray(c.names) && c.names.length === 3 ? [0, 1, 2] : [0, 1]).map((i) => cleanName(c.names?.[i], 'Player ' + (i + 1))),
+    firstPlayer: [0, 1, 2].includes(c.firstPlayer) && c.firstPlayer < (Array.isArray(c.names) && c.names.length === 3 ? 3 : 2) ? c.firstPlayer : 0,
     createdAt: Number(c.createdAt) || Date.now(),
   };
 }

@@ -1,7 +1,7 @@
 // DartDuel service worker: keeps the app shell available offline (local games).
 // Network first so updates show up straight away; cache only as a fallback.
 // Only same-origin GET requests are handled: signaling (PeerJS) and media never touch the cache.
-const CACHE = 'dartduel-v9';
+const CACHE = 'dartduel-v10';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'game.js', 'ui.js', 'net.js', 'i18n.js',
   'vendor/peerjs.min.js', 'vendor/qrcode.js', 'manifest.webmanifest',
