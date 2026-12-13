@@ -263,7 +263,7 @@ async function onlineGame(room, link, slot) {
   $app.innerHTML = '';
   const el = h(`<div class="online">
     <section class="stage">
-      <div class="vbox board focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
+      <div class="vbox board opp focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
       <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">${t('My board')}</span><span class="vempty">${t('Scan the QR with your iPhone')}</span></div>
       <div class="vbox face opp" id="oppFaceBox"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
       <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
@@ -319,6 +319,7 @@ async function onlineGame(room, link, slot) {
     const mine = st && st.winner === null && st.current === myIndex;
     el.querySelector('#myBoardBox').classList.toggle('focus', mine);
     el.querySelector('#oppBoardBox').classList.toggle('focus', !mine);
+    el.querySelector('.stage').classList.toggle('me-up', mine); // the player throwing sits on the top row
     const oppName = st ? st.cfg.names[1 - myIndex] : t('Opponent');
     el.querySelector('#myBoardBox .vl').textContent = mine ? t('My board · your throw') : t('My board');
     el.querySelector('#oppBoardBox .vl').textContent = st && !mine && st.winner === null ? t('{n}’s board · their throw', { n: oppName }) : (st ? t('{n}’s board', { n: oppName }) : t('Opponent’s board'));
@@ -637,8 +638,7 @@ function applyLayout(el, l) {
   const left = l.side === 'left';
   el.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
   side.style.order = left ? '-1' : '';
-  stage.style.gridTemplateColumns = `minmax(0, ${l.board}fr) minmax(0, ${(100 - l.board) / 2}fr) minmax(0, ${(100 - l.board) / 2}fr)`;
-  stage.style.gridTemplateRows = `minmax(0, 1fr) ${l.thumbs}px`;
+  stage.style.gridTemplateColumns = `minmax(0, ${l.board}fr) minmax(0, ${100 - l.board}fr)`;
 }
 
 async function adminPage() {
@@ -652,14 +652,14 @@ async function adminPage() {
       <section class="card ad-form">
         <label class="field"><span>${t('Scores side')}</span><select id="side"><option value="left">${t('Left')}</option><option value="right">${t('Right')}</option></select></label>
         <label class="field"><span>${t('Score column width')} <b id="v-score"></b></span><input type="range" id="score" min="360" max="760" step="10"></label>
-        <label class="field"><span>${t('Board width')} <b id="v-board"></b></span><input type="range" id="board" min="30" max="80" step="2"></label>
-        <label class="field"><span>${t('Small feeds height')} <b id="v-thumbs"></b></span><input type="range" id="thumbs" min="0" max="220" step="10"></label>
+        <label class="field"><span>${t('Board column')} <b id="v-board"></b></span><input type="range" id="board" min="30" max="80" step="1"></label>
+        <input type="hidden" id="thumbs"><b id="v-thumbs" hidden></b>
         <div class="row-actions"><button class="primary" id="save">${t('Save for everyone')}</button><button class="ghost" id="reset">${t('Reset')}</button></div>
         <p class="ad-msg" id="msg"></p>
       </section>
       <div class="ad-prev"><div class="online">
         <section class="stage">
-          <div class="vbox board focus"><span class="vl">${t('Opponent’s board')}</span></div>
+          <div class="vbox board opp focus"><span class="vl">${t('Opponent’s board')}</span></div>
           <div class="vbox board"><span class="vl">${t('My board')}</span></div>
           <div class="vbox face opp"><span class="vl">${t('Opponent')}</span></div>
           <div class="vbox face"><span class="vl">${t('Me')}</span></div>
@@ -681,8 +681,7 @@ async function adminPage() {
     prev.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
     prev.querySelector('.side').style.order = left ? '-1' : '';
     const st = prev.querySelector('.stage');
-    st.style.gridTemplateColumns = `minmax(0, ${l.board}fr) minmax(0, ${(100 - l.board) / 2}fr) minmax(0, ${(100 - l.board) / 2}fr)`;
-    st.style.gridTemplateRows = `minmax(0, 1fr) ${l.thumbs}px`;
+    st.style.gridTemplateColumns = `minmax(0, ${l.board}fr) minmax(0, ${100 - l.board}fr)`;
   };
   const read = () => { l = cloud.cleanLayout({ side: $('#side').value, score: $('#score').value, board: $('#board').value, thumbs: $('#thumbs').value }); show(); $('#msg').textContent = ''; };
   el.querySelectorAll('select, input').forEach((i) => i.addEventListener('input', read));

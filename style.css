@@ -829,3 +829,16 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
   .online:not(.localg) { grid-template-columns: 460px minmax(0, 1fr); }
   .online:not(.localg) > .side { order: -1; }
 }
+
+/* Online, computer (2026-12-13): a 2×2 grid. Top row = the player throwing, bottom row = the one watching.
+   Left column = their board, right column = their webcam. The board column is a little wider (applyLayout). */
+@media (min-width: 981px) {
+  .online .stage { grid-template-columns: minmax(0, 55fr) minmax(0, 45fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .online .stage > .vbox.board.opp, .online .stage > .vbox.board.opp.focus { grid-column: 1; grid-row: 1; }
+  .online .stage > .vbox.face.opp { grid-column: 2; grid-row: 1; }
+  .online .stage > .vbox.board:not(.opp), .online .stage > .vbox.board:not(.opp).focus { grid-column: 1; grid-row: 2; }
+  .online .stage > .vbox.face:not(.opp) { grid-column: 2; grid-row: 2; }
+  .online .stage.me-up > .vbox.board.opp, .online .stage.me-up > .vbox.face.opp { grid-row: 2; }
+  .online .stage.me-up > .vbox.board:not(.opp), .online .stage.me-up > .vbox.face:not(.opp) { grid-row: 1; }
+  .online .stage > .vbox .vl { font-size: 13px; padding: 5px 9px; }
+}

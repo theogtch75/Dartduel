@@ -300,8 +300,8 @@ export const inviteId = (uid) => [acct.uid, uid].sort().join('_');
 
 // ---------- Online screen layout (set by the admin, read by everyone) ----------
 // config/online = { side: 'left'|'right', score: px width of the score column, thumbs: px height of the small
-// feeds row, board: % of the video area width given to the board in play (the rest: opponent webcam above my two feeds) }.
-export const LAYOUT_DEFAULT = { side: 'left', score: 460, thumbs: 170, board: 58 };
+// feeds row, board: % of the video area width for the board column (the rest: the webcam column). thumbs is no longer used }.
+export const LAYOUT_DEFAULT = { side: 'left', score: 460, thumbs: 170, board: 55 };
 const clampInt = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 export function cleanLayout(o) {
   const d = LAYOUT_DEFAULT;
