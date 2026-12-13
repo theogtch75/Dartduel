@@ -56,6 +56,12 @@ const FR = {
   'Connection refused: device not authenticated': 'Connexion refusée : appareil non authentifié',
   'Video call dropped: device not authenticated': 'Vidéo coupée : appareil non authentifié',
   'Video call refused: device not authenticated': 'Vidéo refusée : appareil non authentifié',
+  // Account
+  'Sign in with Google': 'Se connecter avec Google',
+  'Account': 'Compte', 'Sign out': 'Se déconnecter', 'Sign-in failed. Try again.': 'La connexion a échoué. Réessaie.',
+  'Synced with your Google account.': 'Synchronisé avec ton compte Google.',
+  'Delete all stats, on every device signed in to this account?': 'Effacer toutes les stats, sur tous les appareils connectés à ce compte ?',
+  'Could not reach the server. Nothing was deleted.': 'Serveur injoignable. Rien n’a été effacé.',
   'My computer': 'Mon ordinateur', 'Opponent computer': 'Ordinateur adverse', 'connected, verified': 'connecté, vérifié', 'waiting': 'en attente',
 };
 

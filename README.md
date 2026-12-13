@@ -7,7 +7,7 @@ Appli web pour jouer aux fléchettes 1 contre 1 en ligne (ou en local).
 - Modes : 501 / 301 (double out), Cricket. Match en N manches gagnantes (3 par défaut).
 - Saisie au choix : score de la volée (pavé + scores rapides) ou fléchette par fléchette. Propositions de finish.
 - Stats : moyenne, 9 premières, réussite au double, meilleur finish, meilleure manche, 180/140+/100+/60+.
-- Stats enregistrées dans le navigateur de chaque ordi.
+- Stats enregistrées dans le navigateur de chaque appareil ; connexion Google facultative pour les synchroniser (Mac, iPhone…).
 
 ## Technique
 - Site statique (HTML/JS, aucune compilation). Vidéo/voix/données en WebRTC pair-à-pair via PeerJS
@@ -29,6 +29,16 @@ Appli web pour jouer aux fléchettes 1 contre 1 en ligne (ou en local).
   depuis un CDN (PeerJS et qrcode sont copiés dans `vendor/`) ; aucun secret dans le code.
 - Limites : qui a le lien peut rejoindre la salle ; en pair-à-pair chaque joueur voit l'adresse IP de l'autre ;
   si 0.peerjs.com tombe, on ne peut pas se connecter (on pourra héberger notre propre serveur).
+
+## Compte Google (facultatif)
+- Sans compte, tout marche comme avant (stats sur l'appareil). Connecté, chaque match est aussi copié dans Firestore,
+  sous `users/{uid}/matches/{id}`, et fusionné sur les autres appareils. À la connexion, les matchs déjà sur l'appareil montent sur le compte.
+- Pas de SDK Firebase ni de script tiers : `cloud.js` fait la connexion OpenID Connect Google dans le même onglet
+  (nonce + state vérifiés, ainsi que l'audience, l'émetteur et l'expiration du jeton), puis appelle les API REST
+  Firebase Auth et Firestore. CSP : seuls `identitytoolkit`, `securetoken` et `firestore.googleapis.com` sont ajoutés.
+- `cloud-config.js` : clé d'API web, id du projet, id client OAuth. Valeurs publiques par nature ; la protection,
+  ce sont les règles `firestore.rules` (chacun ne lit et n'écrit que ses propres matchs, format et taille contrôlés).
+- Mise en place : voir la PR (créer le projet Firebase, activer Google, autoriser l'adresse de retour, coller les règles).
 
 ## Hébergement
 Doit être servi en HTTPS (obligatoire pour la caméra de l'iPhone) : GitHub Pages, Netlify, etc.
