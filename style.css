@@ -967,3 +967,4 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .m-invite span { flex: 1 1 60%; min-width: 0; }
 .m-invite span b { display: inline; }
 .m-invite button { flex: none; }
+.m-invite span span { display: inline; flex: none; }
