@@ -6,8 +6,8 @@ import * as cloud from './cloud.js';
 import { COUNTRIES, flag, countryName, guessCountry } from './countries.js';
 
 const $app = document.getElementById('app');
-// Test copy of the site (staging branch, served under /staging/): always show a badge.
-if (/\/staging\/?$/.test(location.pathname.replace(/[^/]*$/, ''))) document.body.insertAdjacentHTML('beforeend', '<div class="staging-badge">Staging</div>');
+// Test copy of the site (repo Dartduel-staging, its own link): always show a badge.
+if (/^\/dartduel-staging\//i.test(location.pathname)) document.body.insertAdjacentHTML('beforeend', '<div class="staging-badge">Staging</div>');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
 (() => { const bg = document.createElement('div'); bg.className = 'bg'; document.body.prepend(bg); })();
 // Loading screen (in index.html): hidden once the 3D intro has drawn, or right away on any other page.
