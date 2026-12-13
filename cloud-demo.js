@@ -1,9 +1,12 @@
 // Front-end demo backend (staging only): same API as cloud.js, all in memory / sessionStorage, no network.
 export { USERNAME_RE, LAYOUT_DEFAULT, cleanLayout, cleanMatch } from './cloud.js';
 import { LAYOUT_DEFAULT, cleanLayout } from './cloud.js';
+import { AS } from './env.js';
 
 export const cloudEnabled = true;
-const ME = { uid: 'demo-me', name: 'Demo', email: 'demo@example.com', username: 'Theo_gtch75', country: 'FR' };
+const ME = AS === 'vincent'
+  ? { uid: 'v1', name: 'Vincent', email: 'vincent@example.com', username: 'Vincent', country: 'FR' }
+  : { uid: 'demo-me', name: 'Demo', email: 'demo@example.com', username: 'Theo_gtch75', country: 'FR' };
 const signedIn = () => sessionStorage.getItem('dd.demo.in') === '1';
 const hasProfile = () => sessionStorage.getItem('dd.demo.profile') !== '0';
 export const account = () => (signedIn() ? { ...ME, username: hasProfile() ? ME.username : '', country: hasProfile() ? ME.country : '' } : null);

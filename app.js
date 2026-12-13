@@ -1,11 +1,13 @@
-import { DEMO } from './env.js';
+import { DEMO, AS } from './env.js';
 import { newConfig, compute, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
-import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
+import { startComputer as realComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
 import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
 import { t, lang, setLang, locale } from './i18n.js';
 import * as realCloud from './cloud.js';
 import * as demoCloud from './cloud-demo.js';
 const cloud = DEMO ? demoCloud : realCloud;
+import { startComputer as demoComputer } from './net-demo.js';
+const startComputer = DEMO ? demoComputer : realComputer;
 import { COUNTRIES, flag, countryName, guessCountry } from './countries.js';
 
 const $app = document.getElementById('app');
@@ -225,9 +227,12 @@ function playLocal(state) {
     statsEl: page.querySelector('.lstats'),
     getState: () => state,
     onEvent: push,
-    onUndo: () => { state.events.pop(); persist(); gv.render(); },
+    onUndo: () => { state.events.pop(); if (state.saved === false) delete state.saved; persist(); gv.render(); },
     canInput: () => true,
     onSaveMatch: (st) => saveMatch(st, false),
+    // Local match over: the player chooses whether it goes into the stats.
+    askSave: () => state.saved ?? null,
+    onSaveChoice: (yes, st) => { if (yes) saveMatch(st, false); state.saved = yes; persist(); gv.render(); },
     onEnd: () => { localStorage.removeItem('dd.local'); home(); }, // dropped, not saved to the stats
     onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: (c.firstPlayer + 1) % c.names.length }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
   });
@@ -261,7 +266,7 @@ async function onlineGame(room, link, slot) {
   if (vs && isHost) state.names[1] = vs;
   const joinUrl = `${baseUrl}#join=${link}`;
   $app.innerHTML = '';
-  const el = h(`<div class="online">
+  const el = h(`<div class="online ${isHost ? 'host' : ''}">
     <section class="stage">
       <div class="vbox board opp focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
       <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">${t('My board')}</span><span class="vempty">${t('Scan the QR with your iPhone')}</span></div>
@@ -293,11 +298,12 @@ async function onlineGame(room, link, slot) {
   const setConn = (s, text) => { connEl.dataset.s = s; connEl.querySelector('span').textContent = text; };
 
   let localStream = null;
-  try {
+  if (!DEMO) try {
     localStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: { echoCancellation: true, noiseSuppression: true } });
   } catch (e) {
     try { localStream = await navigator.mediaDevices.getUserMedia({ video: true }); } catch { /* pas de webcam : on joue quand même */ }
   }
+  if (DEMO) el.querySelector('#oppFace').muted = true;
   if (localStream) { el.querySelector('#myFace').srcObject = localStream; el.querySelector('#myFace').closest('.vbox').classList.add('live'); }
   const micBtn = el.querySelector('#mic');
   const setMic = (on) => { localStream?.getAudioTracks().forEach((t) => t.enabled = on); micBtn.innerHTML = on ? icon.mic : icon.micOff; micBtn.classList.toggle('off', !on); micBtn.title = on ? t('Mute mic') : t('Unmute mic'); };
@@ -355,6 +361,48 @@ async function onlineGame(room, link, slot) {
     else return;
     gv.render(); broadcast();
   };
+  // Ending a match before its end: the other player has to agree. The match is then dropped for both, not saved.
+  const oppName = () => state.names[1 - myIndex] || t('Opponent');
+  const box = () => el.querySelector('#approve');
+  let endWait = 0;
+  const notice = (html, ms = 5000) => {
+    box().innerHTML = `<div class="card alert note-end"><p>${html}</p></div>`;
+    const n = box().firstChild;
+    if (ms) setTimeout(() => { if (n.isConnected) n.remove(); }, ms);
+  };
+  const cancelMatch = () => { // host only
+    state.cfg = null; state.events = [];
+    el.querySelector('#matchsetup').hidden = false; el.querySelector('#matchsetup').open = true;
+    gv.render(); broadcast();
+  };
+  const requestEnd = () => {
+    if (!state.cfg) return;
+    if (!net?.connected) { // nobody to ask
+      if (isHost) { cancelMatch(); notice(t('Match cancelled. It was not saved.')); }
+      return;
+    }
+    net.send({ type: 'endreq' });
+    clearTimeout(endWait);
+    box().innerHTML = `<div class="card alert"><p>${t('Waiting for {n} to confirm the end of the match…', { n: `<b>${esc(oppName())}</b>` })}</p><div class="two"><button class="ghost" id="endcancel">${t('Keep playing')}</button></div></div>`;
+    box().querySelector('#endcancel').onclick = () => { net?.send({ type: 'endno', withdrawn: true }); box().innerHTML = ''; };
+    endWait = setTimeout(() => { if (box().querySelector('#endcancel')) notice(t('{n} did not answer. The match goes on.', { n: esc(oppName()) })); }, 60000);
+  };
+  const askEnd = () => {
+    if (!state.cfg) return;
+    box().innerHTML = `<div class="card alert"><p>${t('{n} wants to end the match. It will not be saved.', { n: `<b>${esc(oppName())}</b>` })}</p><div class="two"><button class="primary end-m" id="endyes">${t('End match')}</button><button class="ghost" id="endno">${t('Keep playing')}</button></div></div>`;
+    box().querySelector('#endyes').onclick = () => {
+      if (isHost) { cancelMatch(); net?.send({ type: 'ended' }); } else net?.send({ type: 'endok' });
+      notice(t('Match cancelled. It was not saved.'));
+    };
+    box().querySelector('#endno').onclick = () => { net?.send({ type: 'endno' }); box().innerHTML = ''; };
+  };
+  const onEndMsg = (type, msg) => {
+    if (type === 'endreq') askEnd();
+    else if (type === 'endno') { clearTimeout(endWait); if (msg?.withdrawn === true) { if (box().querySelector('#endyes')) box().innerHTML = ''; } else notice(t('{n} wants to keep playing.', { n: `<b>${esc(oppName())}</b>` })); }
+    else if (type === 'endok' && isHost && box().querySelector('#endcancel')) { clearTimeout(endWait); cancelMatch(); net?.send({ type: 'ended' }); notice(t('Match cancelled. It was not saved.')); }
+    else if (type === 'ended' && !isHost) { clearTimeout(endWait); notice(t('Match cancelled. It was not saved.')); }
+  };
+  const END_MSGS = ['endreq', 'endok', 'endno', 'ended'];
   const startMatch = (cfg) => {
     state.cfg = cfg; state.events = [];
     el.querySelector('#matchsetup').open = false;
@@ -367,9 +415,9 @@ async function onlineGame(room, link, slot) {
     onUndo: () => isHost ? apply({ type: 'undo' }) : net?.send({ type: 'undo' }),
     canInput: () => isHost || !!net?.connected,
     onSaveMatch: (st) => saveMatch(st, true),
-    onState: (st) => focusBoard(st),
-    // Host only: stops the match for both players and goes back to the match setup.
-    onEnd: isHost ? () => { state.cfg = null; state.events = []; el.querySelector('#matchsetup').open = true; gv.render(); broadcast(); } : undefined,
+    onState: (st) => { focusBoard(st); el.querySelector('#matchsetup')?.toggleAttribute('hidden', !!state.cfg); },
+    // Either player can ask; the other confirms. The host then drops the match and goes back to the match setup.
+    onEnd: requestEnd,
     onRematch: isHost ? () => { const c = state.cfg; startMatch(newConfig({ ...c, names: state.names.slice(), firstPlayer: 1 - c.firstPlayer })); } : undefined,
   });
   currentDartSink = (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev });
@@ -401,8 +449,10 @@ async function onlineGame(room, link, slot) {
             if (approval === 'pending') { askApproval(nm); return; }
             if (approval !== 'yes') { net?.kick(); return; }
             state.names[1] = nm; if (state.cfg) state.cfg.names[1] = nm; gv.render(); broadcast();
-          } else if (approval === 'yes') apply(msg);
-        } else if (msg?.type === 'state') {
+          } else if (approval === 'yes') { if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg); else apply(msg); }
+        } else if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg);
+        else if (msg?.type === 'state') {
+          if (msg.cfg && !state.cfg) el.querySelector('#setup').open = false; // match starting: room for the scores
           state.cfg = msg.cfg ? cleanConfig(msg.cfg) : null;
           state.events = cleanEvents(msg.events);
           state.names = [cleanName(msg.names?.[0], t('Player 1')), cleanName(msg.names?.[1], t('Player 2'))];
@@ -866,6 +916,7 @@ function friendsPage() {
 // Account first (when the cloud is set up), then the page the URL asks for.
 // The phone camera page never asks: it is opened from the QR code of an already signed-in computer.
 async function route() {
+  if (AS && params.has('duo')) return duoJoin();
   if (cloud.cloudEnabled && !(validKey(params.get('k')) && params.get('cam') === '1')) {
     const a = cloud.account();
     if (!a) return signInPage();
@@ -930,6 +981,7 @@ function demoBar() {
     ['Stats', () => { sessionStorage.setItem('dd.demo.in', '1'); statsPage(); }],
     ['Friends', () => { sessionStorage.setItem('dd.demo.in', '1'); friendsPage(); }],
     ['Admin', () => { sessionStorage.setItem('dd.demo.in', '1'); adminPage(); }],
+    ['Duo', () => { sessionStorage.setItem('dd.demo.in', '1'); duoPage(); }],
   ];
   const bar = h(`<nav class="demo-bar" aria-label="Staging screens"><b>Staging</b>${screens.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('')}<button data-x title="Hide">×</button></nav>`);
   bar.addEventListener('click', (e) => {
@@ -939,7 +991,30 @@ function demoBar() {
   });
   document.body.append(bar);
 }
-if (DEMO) { demoSeed(); demoBar(); }
+// Duo view: Théo (host) and Vincent (guest) side by side, Vincent has already accepted the invite.
+// Each side is the real app in a frame, scaled down from a 1440×900 computer screen.
+const DUO_LINK = 'DuoDemoRoomLink000000A', DUO_KEY = 'd'.repeat(64);
+function duoJoin() {
+  sessionStorage.setItem('dd.demo.in', '1');
+  store.name = cloud.account().username;
+  if (AS === 'theo') { sessionStorage.setItem('dd.ok.' + DUO_KEY, 'yes'); sessionStorage.setItem('dd.vs.' + DUO_LINK, 'Vincent'); }
+  onlineGame(DUO_KEY, DUO_LINK, AS === 'theo' ? 'A' : 'B');
+}
+function duoPage() {
+  setBg('calm');
+  const src = baseUrl.split('#')[0] + (location.hostname === 'localhost' && !location.search.includes('demo') ? (location.search ? '&' : '?') + 'demo' : '') + '#duo';
+  $app.innerHTML = '';
+  const el = h(`<div class="duo">
+    <div class="duo-pane"><div class="duo-h"><b>Theo_gtch75</b><span>Host</span><button class="ghost" data-r="0">Reload</button></div><div class="duo-fit"><iframe name="duo-theo" title="Theo, host" src="${esc(src)}"></iframe></div></div>
+    <div class="duo-pane"><div class="duo-h"><b>Vincent</b><span>Guest · invite accepted</span><button class="ghost" data-r="1">Reload</button></div><div class="duo-fit"><iframe name="duo-vincent" title="Vincent, guest" src="${esc(src)}"></iframe></div></div>
+  </div>`);
+  const fit = () => el.querySelectorAll('.duo-fit').forEach((f) => { const sc = Math.min(f.clientWidth / 1440, f.clientHeight / 900); f.style.setProperty('--sc', sc.toFixed(4)); });
+  el.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) el.querySelectorAll('iframe')[+b.dataset.r].contentWindow.location.reload(); });
+  $app.append(el);
+  new ResizeObserver(fit).observe(el);
+  fit();
+}
+if (DEMO && !AS) { demoSeed(); demoBar(); }
 
 if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = `<div class="page narrow"><div class="empty">${t('This site must be opened over HTTPS.')}</div></div>`;
 else if (cloud.isAuthReturn(params)) { history.replaceState(null, '', baseUrl); finishSignIn(params); }

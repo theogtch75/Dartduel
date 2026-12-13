@@ -4,8 +4,12 @@
 export const DEMO = /^\/dartduel-staging\//i.test(location.pathname)
   || (location.hostname === 'localhost' && (new URLSearchParams(location.search).has('demo') || sessionStorage.getItem('stg:demo') === '1'));
 
+// Staging "duo" view: two copies of the app side by side in frames named duo-theo / duo-vincent, each with its own
+// storage space so the host and the guest don't share state (frames of one tab share sessionStorage).
+export const AS = DEMO ? (/^duo-(theo|vincent)$/.exec(window.name)?.[1] || null) : null;
+
 if (DEMO) {
-  const P = 'stg:';
+  const P = 'stg:' + (AS ? AS + ':' : '');
   const S = Storage.prototype;
   const get = S.getItem, set = S.setItem, rem = S.removeItem;
   S.getItem = function (k) { return get.call(this, P + k); };

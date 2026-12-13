@@ -206,6 +206,12 @@ export function gameView(opts) {
       ${table}</details>`;
   }
 
+  function saveBar() {
+    if (!opts.askSave) return '';
+    const v = opts.askSave();
+    if (v === null) return `<div class="savebar"><span>${t('Save this match to your stats?')}</span><div class="two"><button class="primary" id="svyes">${t('Save')}</button><button class="ghost" id="svno">${t('Don’t save')}</button></div></div>`;
+    return `<div class="savebar done"><span>${v ? t('Saved to your stats') : t('Not saved')}</span></div>`;
+  }
   function endPanel(st) {
     const { cfg } = st;
     const w = st.winner;
@@ -214,14 +220,14 @@ export function gameView(opts) {
       const rows = cfg.names.map((n, i) => { const s = summarize(st, i); return `<tr><th>${esc(n)}</th><td>${st.legsWon[i]}</td><td>${cfg.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`; }).join('');
       return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div></div>
-      <table class="cmp three">${rows}</table>
+      ${saveBar()}<table class="cmp three">${rows}</table>
       <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
     </div>`;
     }
     const a = summarize(st, 0), b = summarize(st, 1);
     return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>
-      <table class="cmp">${statRows(cfg, a, b)}</table>
+      ${saveBar()}<table class="cmp">${statRows(cfg, a, b)}</table>
       <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
     </div>`;
   }
@@ -231,7 +237,7 @@ export function gameView(opts) {
     if (!cfg) { root.innerHTML = `<div class="empty">${t('Waiting for the host…')}</div>`; return; }
     const st = compute(cfg, events);
     lastSt = st;
-    if (st.winner !== null) opts.onSaveMatch?.(st);
+    if (st.winner !== null && !opts.askSave) opts.onSaveMatch?.(st);
     opts.onState?.(st);
     const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · ' + t('double out') : '')}</span><span>${t('First to {n}', { n: cfg.legsToWin })}</span><span>${t('Leg {n}', { n: st.legs.length })}</span></div>`;
     if (opts.statsEl) {
@@ -257,6 +263,8 @@ export function gameView(opts) {
     });
     $('#live')?.addEventListener('toggle', (e) => localStorage.setItem('dd.live', e.target.open ? '1' : '0'));
     $('#rematch')?.addEventListener('click', () => opts.onRematch());
+    $('#svyes')?.addEventListener('click', () => opts.onSaveChoice(true, st));
+    $('#svno')?.addEventListener('click', () => opts.onSaveChoice(false, st));
     $('#next')?.addEventListener('click', () => send({ t: 'n' }));
     $('#askcancel')?.addEventListener('click', () => { ask = null; render(); });
     root.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => ask.pick(+b.dataset.ask));

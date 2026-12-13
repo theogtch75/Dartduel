@@ -842,3 +842,32 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
   .online .stage.me-up > .vbox.board:not(.opp), .online .stage.me-up > .vbox.face:not(.opp) { grid-row: 1; }
   .online .stage > .vbox .vl { font-size: 13px; padding: 5px 9px; }
 }
+
+/* Local match over: save to the stats or not. */
+.savebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(167, 139, 250, .28); background: rgba(124, 58, 237, .08); }
+.savebar span { font-weight: 500; }
+.savebar .two { display: flex; gap: 8px; }
+.savebar.done { justify-content: flex-start; color: var(--muted, #a39cb8); border-color: rgba(255, 255, 255, .08); background: transparent; }
+
+/* Staging duo view: host and guest computers side by side. */
+.duo { position: fixed; inset: 0 0 64px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; z-index: 5; }
+.duo-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+.duo-h { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.duo-h span { color: #a39cb8; }
+.duo-h button { margin-left: auto; padding: 5px 10px !important; font-size: 12px !important; }
+.duo-fit { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 12px; border: 1px solid rgba(167, 139, 250, .25); }
+.duo-fit iframe { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; border: 0; transform: scale(var(--sc, .5)); transform-origin: 0 0; background: #000; }
+
+/* Online side column: folded cards keep their content inside the border (it touched the right edge). */
+.card.fold summary { padding: 13px 14px !important; }
+.card.fold > :not(summary) { margin-left: 14px !important; margin-right: 14px !important; }
+.card.fold > :last-child { margin-bottom: 14px !important; }
+.card.fold .block { width: calc(100% - 28px) !important; }
+.qrrow { gap: 14px !important; }
+.qrrow > div:last-child { min-width: 0; }
+.qrrow .steps { padding-left: 18px !important; }
+.qrrow .warnq { margin-left: 0 !important; }
+.online .side { scrollbar-width: thin; scrollbar-color: rgba(167, 139, 250, .25) transparent; overflow-x: hidden; }
+.online.host #gv > * > .empty { display: none; }
+.duo { align-content: center; }
+.duo-fit { flex: 0 0 auto; aspect-ratio: 1440 / 900; max-height: calc(100vh - 140px); }
