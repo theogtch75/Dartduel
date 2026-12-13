@@ -637,8 +637,8 @@ function applyLayout(el, l) {
   const left = l.side === 'left';
   el.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
   side.style.order = left ? '-1' : '';
-  stage.style.gridTemplateColumns = `${l.board}fr ${l.board}fr ${100 - l.board}fr ${100 - l.board}fr`;
-  stage.style.gridTemplateRows = l.thumbs ? `minmax(0, 1fr) ${l.thumbs}px` : 'minmax(0, 1fr) 0px';
+  stage.style.gridTemplateColumns = `minmax(0, ${l.board}fr) minmax(0, ${(100 - l.board) / 2}fr) minmax(0, ${(100 - l.board) / 2}fr)`;
+  stage.style.gridTemplateRows = `minmax(0, 1fr) ${l.thumbs}px`;
 }
 
 async function adminPage() {
@@ -652,7 +652,7 @@ async function adminPage() {
       <section class="card ad-form">
         <label class="field"><span>${t('Scores side')}</span><select id="side"><option value="left">${t('Left')}</option><option value="right">${t('Right')}</option></select></label>
         <label class="field"><span>${t('Score column width')} <b id="v-score"></b></span><input type="range" id="score" min="360" max="760" step="10"></label>
-        <label class="field"><span>${t('Opponent board share')} <b id="v-board"></b></span><input type="range" id="board" min="30" max="80" step="5"></label>
+        <label class="field"><span>${t('Board width')} <b id="v-board"></b></span><input type="range" id="board" min="30" max="80" step="2"></label>
         <label class="field"><span>${t('Small feeds height')} <b id="v-thumbs"></b></span><input type="range" id="thumbs" min="0" max="220" step="10"></label>
         <div class="row-actions"><button class="primary" id="save">${t('Save for everyone')}</button><button class="ghost" id="reset">${t('Reset')}</button></div>
         <p class="ad-msg" id="msg"></p>
@@ -681,7 +681,7 @@ async function adminPage() {
     prev.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
     prev.querySelector('.side').style.order = left ? '-1' : '';
     const st = prev.querySelector('.stage');
-    st.style.gridTemplateColumns = `${l.board}fr ${l.board}fr ${100 - l.board}fr ${100 - l.board}fr`;
+    st.style.gridTemplateColumns = `minmax(0, ${l.board}fr) minmax(0, ${(100 - l.board) / 2}fr) minmax(0, ${(100 - l.board) / 2}fr)`;
     st.style.gridTemplateRows = `minmax(0, 1fr) ${l.thumbs}px`;
   };
   const read = () => { l = cloud.cleanLayout({ side: $('#side').value, score: $('#score').value, board: $('#board').value, thumbs: $('#thumbs').value }); show(); $('#msg').textContent = ''; };

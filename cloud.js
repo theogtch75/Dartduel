@@ -300,12 +300,12 @@ export const inviteId = (uid) => [acct.uid, uid].sort().join('_');
 
 // ---------- Online screen layout (set by the admin, read by everyone) ----------
 // config/online = { side: 'left'|'right', score: px width of the score column, thumbs: px height of the small
-// feeds row, board: % of the top row given to the opponent's board (the rest goes to their webcam) }.
-export const LAYOUT_DEFAULT = { side: 'right', score: 460, thumbs: 110, board: 50 };
+// feeds row, board: % of the video area width given to the board in play (the rest: opponent webcam above my two feeds) }.
+export const LAYOUT_DEFAULT = { side: 'left', score: 460, thumbs: 170, board: 58 };
 const clampInt = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 export function cleanLayout(o) {
   const d = LAYOUT_DEFAULT;
-  return { side: o?.side === 'left' ? 'left' : 'right', score: clampInt(o?.score, 360, 760, d.score), thumbs: clampInt(o?.thumbs, 0, 220, d.thumbs), board: clampInt(o?.board, 30, 80, d.board) };
+  return { side: o?.side === 'right' ? 'right' : 'left', score: clampInt(o?.score, 360, 760, d.score), thumbs: clampInt(o?.thumbs, 0, 220, d.thumbs), board: clampInt(o?.board, 30, 80, d.board) };
 }
 const intField = (d, k) => d?.fields?.[k]?.integerValue;
 export async function loadLayout() {

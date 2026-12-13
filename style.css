@@ -810,7 +810,22 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .demo-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 12px;
   background: rgba(16, 12, 24, .82); border: 1px solid rgba(167, 139, 250, .3); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 12px 40px -12px rgba(0, 0, 0, .8); font: 500 13px var(--sans); }
 .demo-bar b { padding: 0 10px; color: #c4b5fd; font-weight: 600; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
-.demo-bar button { padding: 7px 11px !important; font-size: 13px !important; border-radius: 8px !important; border: 0 !important; background: transparent !important; color: #e9e4f7 !important; box-shadow: none !important; }
+.demo-bar button { white-space: nowrap; padding: 7px 11px !important; font-size: 13px !important; border-radius: 8px !important; border: 0 !important; background: transparent !important; color: #e9e4f7 !important; box-shadow: none !important; }
 .demo-bar button:hover { background: rgba(167, 139, 250, .16) !important; }
 .demo-bar.min button:not([data-x]) { display: none; }
 @media (max-width: 767px) { .demo-bar { max-width: calc(100vw - 16px); overflow-x: auto; } }
+
+/* Online, computer: the board in play takes a full-height column on the left; on the right the opponent's
+   webcam on top, and my two small feeds side by side below it. Columns are set by applyLayout (board share). */
+@media (min-width: 981px) {
+  .online .stage { grid-template-columns: minmax(0, 58fr) minmax(0, 21fr) minmax(0, 21fr); grid-template-rows: minmax(0, 1fr) 170px; }
+  .online .stage > .vbox.board.focus { grid-column: 1; grid-row: 1 / 3; }
+  .online .stage > .vbox.face.opp { grid-column: 2 / 4; grid-row: 1; }
+  .online .stage > .vbox.board:not(.focus) { grid-column: 2; grid-row: 2; }
+  .online .stage > .vbox.face:not(.opp) { grid-column: 3; grid-row: 2; }
+}
+@media (min-width: 981px) {
+  /* Scores and keypad on the left by default (before the shared layout loads). */
+  .online:not(.localg) { grid-template-columns: 460px minmax(0, 1fr); }
+  .online:not(.localg) > .side { order: -1; }
+}
