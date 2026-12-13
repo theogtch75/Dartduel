@@ -214,7 +214,7 @@ function playLocal(state) {
   $app.innerHTML = '';
   // Same layout as the online screen: match stats on the left, score and input in the side column.
   // Score and keypad on the left, match stats on the right, full width on a computer.
-  const page = h(`<div class="online localg"><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><button class="ghost" id="end">${t('End match')}</button></header></aside><section class="lstats"></section></div>`);
+  const page = h(`<div class="online localg"><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></aside><section class="lstats"></section></div>`);
   const persist = () => localStorage.setItem('dd.local', JSON.stringify(state));
   const push = (ev) => { state.events.push(ev); persist(); gv.render(); };
   const gv = gameView({
@@ -224,12 +224,12 @@ function playLocal(state) {
     onUndo: () => { state.events.pop(); persist(); gv.render(); },
     canInput: () => true,
     onSaveMatch: (st) => saveMatch(st, false),
+    onEnd: () => { localStorage.removeItem('dd.local'); home(); }, // dropped, not saved to the stats
     onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: (c.firstPlayer + 1) % c.names.length }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
   });
   currentDartSink = push;
   page.querySelector('.side').append(gv.el);
   page.querySelector('#back').onclick = home;
-  confirmEnd(page.querySelector('#end'), () => { localStorage.removeItem('dd.local'); home(); });
   // Line the stats up with the score panel on the right (side-by-side layout only).
   const lstats = page.querySelector('.lstats');
   const align = () => {
@@ -240,18 +240,6 @@ function playLocal(state) {
   new ResizeObserver(align).observe(page.querySelector('.side'));
   new MutationObserver(align).observe(gv.el, { childList: true });
   $app.append(page);
-}
-
-// Two-tap confirm (no browser dialog): first tap arms the button for 4 s, second tap ends the match.
-// The match is dropped without being saved to the stats.
-function confirmEnd(btn, onConfirm) {
-  if (!btn) return;
-  const label = btn.textContent; let armed = 0;
-  btn.onclick = () => {
-    if (armed) { clearTimeout(armed); armed = 0; btn.textContent = label; btn.classList.remove('armed'); onConfirm(); return; }
-    btn.textContent = t('Tap again to end'); btn.classList.add('armed');
-    armed = setTimeout(() => { armed = 0; btn.textContent = label; btn.classList.remove('armed'); }, 4000);
-  };
 }
 
 // ---------- Partie en ligne (ordinateur) ----------
@@ -277,7 +265,7 @@ async function onlineGame(room, link, slot) {
       <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
     </section>
     <aside class="side">
-      <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button>${isHost ? `<button class="ghost" id="end" hidden>${t('End match')}</button>` : ''}</span></header>
+      <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button></span></header>
       <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>${t('Phone and invite')}</span></summary>
         <div class="qrrow"><div class="qr"><img alt="${t('Phone QR code')}" src="${qrImg(camUrl)}"></div><div><ol class="steps"><li>${t('Scan this QR with the iPhone camera')}</li><li>${t('Stand the iPhone next to your board')}</li><li>${t('Put headphones on (no echo)')}</li></ol><p class="warnq">${icon.lock}${t('Keep this QR private: it opens the room.')}</p></div></div>
         ${isHost && !vs ? `<div class="invite"><b>${t('Opponent')}</b><p>${t('Send this link. Give the password another way.')}</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">${t('Copy')}</button></div></div>` : ''}
@@ -361,21 +349,12 @@ async function onlineGame(room, link, slot) {
     else return;
     gv.render(); broadcast();
   };
-  const endBtn = el.querySelector('#end');
   const startMatch = (cfg) => {
     state.cfg = cfg; state.events = [];
     el.querySelector('#matchsetup').open = false;
     el.querySelector('#setup').open = false;
-    if (endBtn) endBtn.hidden = false;
     gv.render(); broadcast();
   };
-  confirmEnd(endBtn, () => {
-    state.cfg = null; state.events = [];
-    el.querySelector('#matchsetup').open = true;
-    endBtn.hidden = true;
-    gv.render(); broadcast();
-  });
-  if (endBtn && state.cfg) endBtn.hidden = false;
   const gv = gameView({
     getState: () => state,
     onEvent: (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev }),
@@ -383,6 +362,8 @@ async function onlineGame(room, link, slot) {
     canInput: () => isHost || !!net?.connected,
     onSaveMatch: (st) => saveMatch(st, true),
     onState: (st) => focusBoard(st),
+    // Host only: stops the match for both players and goes back to the match setup.
+    onEnd: isHost ? () => { state.cfg = null; state.events = []; el.querySelector('#matchsetup').open = true; gv.render(); broadcast(); } : undefined,
     onRematch: isHost ? () => { const c = state.cfg; startMatch(newConfig({ ...c, names: state.names.slice(), firstPlayer: 1 - c.firstPlayer })); } : undefined,
   });
   currentDartSink = (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev });

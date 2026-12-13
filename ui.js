@@ -76,6 +76,7 @@ export function gameView(opts) {
   let mult = 1;
   let ask = null; // question complémentaire après un total (finish / fléchettes au double)
   let flash = '';
+  let endArmed = false, endT = 0; // End match needs two taps (no browser dialog)
 
   const send = (ev) => { typed = ''; ask = null; mult = 1; flash = ''; opts.onEvent(ev); };
 
@@ -174,7 +175,7 @@ export function gameView(opts) {
     const { cfg, leg } = st;
     const can = opts.canInput();
     const dis = can ? '' : 'disabled';
-    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}${t('Undo')}</button>`;
+    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}${t('Undo')}</button>${opts.onEnd ? `<button class="primary end-m ${endArmed ? 'armed' : ''}" id="endm">${endArmed ? t('Tap again to end') : t('End match')}</button>` : ''}`;
     if (ask) {
       return `<div class="ask"><div class="ask-t">${ask.title}</div><div class="ask-o">${ask.opts.map((o) => `<button data-ask="${o}">${o}</button>`).join('')}</div><button class="ghost" id="askcancel">${t('Back')}</button></div>`;
     }
@@ -232,7 +233,7 @@ export function gameView(opts) {
     if (opts.statsEl) {
       // Split layout (local game): stats and match sheet on the left, score and input on the right.
       root.innerHTML = `${head}${board(st)}${st.winner !== null ? endPanel(st) : `<div class="input">${inputArea(st)}</div>`}`;
-      opts.statsEl.innerHTML = `${cfg.mode === 'cricket' ? cricketTable(st) : ''}${st.winner !== null ? '' : liveStats(st, true)}${st.winner !== null ? '' : sheet(st)}`;
+      opts.statsEl.innerHTML = `${cfg.mode === 'cricket' ? cricketTable(st) : ''}${st.winner !== null ? '' : liveStats(st, true)}${st.winner !== null ? '' : `<div class="lsheet">${sheet(st)}</div>`}`;
       opts.statsEl.querySelector('#live')?.addEventListener('toggle', (e) => localStorage.setItem('dd.live', e.target.open ? '1' : '0'));
     } else {
       root.innerHTML = `${head}${board(st)}${cfg.mode === 'cricket' ? cricketTable(st) : ''}
@@ -244,6 +245,12 @@ export function gameView(opts) {
   function wire(st) {
     const $ = (s) => root.querySelector(s);
     $('#undo')?.addEventListener('click', () => { ask = null; typed = ''; opts.onUndo(); });
+    $('#endm')?.addEventListener('click', () => {
+      clearTimeout(endT);
+      if (endArmed) { endArmed = false; opts.onEnd(); return; }
+      endArmed = true; render();
+      endT = setTimeout(() => { endArmed = false; if (root.isConnected) render(); }, 4000);
+    });
     $('#live')?.addEventListener('toggle', (e) => localStorage.setItem('dd.live', e.target.open ? '1' : '0'));
     $('#rematch')?.addEventListener('click', () => opts.onRematch());
     $('#next')?.addEventListener('click', () => send({ t: 'n' }));
