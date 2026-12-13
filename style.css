@@ -968,3 +968,20 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .m-invite span b { display: inline; }
 .m-invite button { flex: none; }
 .m-invite span span { display: inline; flex: none; }
+
+/* Local match: app players or guests */
+.lp { align-items: start; }
+.lp .field { display: flex; flex-direction: column; gap: 6px; }
+.pp-me { display: flex; align-items: center; gap: 8px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(124, 58, 237, .08); font-weight: 600; }
+.pp-kind { display: flex; }
+.pp-kind button { flex: 1; padding: 7px 8px !important; font-size: 13px !important; }
+.lp input.ok { border-color: rgba(34, 197, 94, .5) !important; }
+.f-sug small { margin-left: auto; color: var(--muted); font-size: 12px; }
+.lp { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 14px 0 6px; }
+.lp .field { display: grid !important; grid-template-columns: 90px minmax(0, 210px) minmax(0, 1fr); align-items: center; gap: 10px !important; }
+.lp .field[hidden] { display: none !important; }
+.lp .field > .pp-me, .lp .field > .f-q:only-of-type { grid-column: 2 / 4; }
+.lp .field:not(:has(.pp-kind)) > .f-q { grid-column: 2 / 4; }
+.pp-kind button { white-space: nowrap; }
+@media (max-width: 600px) { .lp .field { grid-template-columns: 1fr; } .lp .field > * { grid-column: auto !important; } }
+.lp .field { margin: 0 !important; }

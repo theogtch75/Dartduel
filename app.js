@@ -203,16 +203,24 @@ function readSetup(el, names) {
 }
 
 // ---------- Partie locale ----------
+// Local match: player 1 is me; the others are either DartDuel players (picked from my friends or by username)
+// or guests with any name.
 function localGame() {
+  const acct = cloud.account()?.username ? cloud.account() : null;
   setBg(true);
   $app.innerHTML = '';
   const el = h(`<div class="page">
     <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Local')}</h2><span></span></header>
     <div class="card">
       <div class="setup"><label class="lbl">${t('Players')}</label><div class="seg" data-name="np"><button type="button" data-v="1">1</button><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button></div></div>
-      <div class="three"><label class="field"><span class="lbl">${t('Player 1')}</span><input id="n1" value="${esc(store.name)}" placeholder="${t('Player 1')}" maxlength="20"></label>
-      <label class="field" id="f2"><span class="lbl">${t('Player 2')}</span><input id="n2" placeholder="${t('Player 2')}" maxlength="20"></label>
-      <label class="field" id="f3" hidden><span class="lbl">${t('Player 3')}</span><input id="n3" placeholder="${t('Player 3')}" maxlength="20"></label></div>
+      <div class="lp">
+        ${acct ? `<div class="field"><span class="lbl">${t('Player 1')}</span><div class="pp-me">${acct.country ? `<span class="flag">${flag(acct.country)}</span>` : ''}${esc(store.name)}</div><input id="n1" type="hidden" value="${esc(store.name)}"></div>`
+          : `<label class="field"><span class="lbl">${t('Player 1')}</span><input id="n1" value="${esc(store.name)}" placeholder="${t('Player 1')}" maxlength="20"></label>`}
+        ${[2, 3].map((i) => `<div class="field pp" id="f${i}" ${i === 3 ? 'hidden' : ''}><span class="lbl">${t('Player {n}', { n: i })}</span>
+          ${acct ? `<div class="seg pp-kind" data-name="k${i}"><button type="button" data-v="user" class="on">${t('App player')}</button><button type="button" data-v="guest">${t('Guest')}</button></div>` : ''}
+          <div class="f-q"><input id="n${i}" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${acct ? t('Search a username') : t('Player {n}', { n: i })}"><ul class="f-sug ns-list" hidden role="listbox"></ul></div></div>`).join('')}
+      </div>
+      <div class="err" id="lerr"></div>
       ${setupForm({ three: true })}
       <button class="primary block" id="go">${t('Start match')}</button>
     </div>
@@ -230,11 +238,55 @@ function localGame() {
   };
   el.querySelector('.seg[data-name="np"]').addEventListener('change', syncPlayers);
   syncPlayers();
+  let friends = [];
+  if (acct) cloud.listFriends().then((l) => { friends = l.filter((f) => f.status === 'friend'); }).catch(() => {});
+  const kind = (i) => (acct ? segVal(el, 'k' + i) : 'guest');
+  const picked = {}; // i -> username chosen from the list
+  [2, 3].forEach((i) => {
+    const box = el.querySelector('#f' + i), inp = box.querySelector('input'), sug = box.querySelector('.f-sug');
+    let qN = 0, qT = 0;
+    const show = (list) => {
+      const taken = [store.name, picked[5 - i]].filter(Boolean).map((x) => x.toLowerCase());
+      list = list.filter((p) => !taken.includes(p.username.toLowerCase()));
+      sug.innerHTML = list.map((p) => `<li data-u="${esc(p.username)}">${p.country ? `<span class="flag">${flag(p.country)}</span>` : ''}${esc(p.username)}${p.friend ? `<small>${t('friend')}</small>` : ''}</li>`).join('');
+      sug.hidden = !list.length;
+    };
+    const suggest = () => {
+      if (kind(i) !== 'user') { sug.hidden = true; return; }
+      const v = inp.value.trim().toLowerCase();
+      const fr = friends.filter((f) => f.username.toLowerCase().startsWith(v)).map((f) => ({ username: f.username, friend: true }));
+      show(fr);
+      clearTimeout(qT);
+      if (!v) return;
+      qT = setTimeout(async () => {
+        const n = ++qN;
+        let r = []; try { r = await cloud.searchUsers(v); } catch {}
+        if (n !== qN) return;
+        const seen = new Set(fr.map((f) => f.username.toLowerCase()));
+        show([...fr, ...r.filter((p) => !seen.has(p.username.toLowerCase()))]);
+      }, 220);
+    };
+    inp.addEventListener('focus', suggest);
+    inp.addEventListener('input', () => { delete picked[i]; inp.classList.remove('ok'); suggest(); });
+    sug.onclick = (e) => { const li = e.target.closest('li[data-u]'); if (!li) return; inp.value = li.dataset.u; picked[i] = li.dataset.u; inp.classList.add('ok'); sug.hidden = true; };
+    box.querySelector('.pp-kind')?.addEventListener('change', () => {
+      delete picked[i]; inp.value = ''; inp.classList.remove('ok'); sug.hidden = true;
+      inp.placeholder = kind(i) === 'user' ? t('Search a username') : t('Guest name');
+    });
+  });
+  document.addEventListener('pointerdown', (e) => { if (el.isConnected && !e.target.closest('.f-q')) el.querySelectorAll('.lp .f-sug').forEach((x) => { x.hidden = true; }); });
+  // "Throws first" shows the players' names as they are filled in.
+  const syncFirst = () => [1, 2, 3].forEach((i) => { const b = el.querySelector(`.seg[data-name="first"] [data-v="${i - 1}"]`); const v = el.querySelector('#n' + i)?.value.trim(); if (b) b.textContent = v || t('Player {n}', { n: i }); });
+  el.addEventListener('input', syncFirst); el.addEventListener('click', () => setTimeout(syncFirst)); syncFirst();
   el.querySelector('#back').onclick = home;
   el.querySelector('#go').onclick = () => {
+    const lerr = el.querySelector('#lerr'); lerr.textContent = '';
     const names = [cleanName(el.querySelector('#n1').value, t('Player 1'))];
-    if (np() >= 2) names.push(cleanName(el.querySelector('#n2').value, t('Player 2')));
-    if (np() === 3) names.push(cleanName(el.querySelector('#n3').value, t('Player 3')));
+    for (let i = 2; i <= np(); i++) {
+      if (kind(i) === 'user' && !picked[i]) { lerr.textContent = t('Player {n}: pick a DartDuel player from the list, or choose Guest.', { n: i }); el.querySelector('#n' + i).focus(); return; }
+      names.push(kind(i) === 'user' ? picked[i] : cleanName(el.querySelector('#n' + i).value, t('Guest {n}', { n: i - 1 })));
+    }
+    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) { lerr.textContent = t('Two players have the same name.'); return; }
     const state = { cfg: readSetup(el, names), events: [] };
     localStorage.setItem('dd.local', JSON.stringify(state));
     playLocal(state);
