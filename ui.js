@@ -198,8 +198,12 @@ export function gameView(opts) {
   function liveStats(st, forceOpen) {
     if (st.cfg.names.length !== 2) return '';
     const open = forceOpen || localStorage.getItem('dd.live') !== '0';
-    return `<details class="live" id="live" ${open ? 'open' : ''}><summary><span>${esc(st.cfg.names[0])}</span><b>${t('Match stats')}</b><span>${esc(st.cfg.names[1])}</span></summary>
-      <table class="cmp">${statRows(st.cfg, summarize(st, 0), summarize(st, 1))}</table></details>`;
+    const head = `<span>${esc(st.cfg.names[0])}</span><b>${t('Match stats')}</b><span>${esc(st.cfg.names[1])}</span>`;
+    const table = `<table class="cmp">${statRows(st.cfg, summarize(st, 0), summarize(st, 1))}</table>`;
+    // Always-open panel (local game): a plain block so the table can stretch to the panel height.
+    if (forceOpen) return `<section class="live fixed"><summary>${head}</summary>${table}</section>`;
+    return `<details class="live" id="live" ${open ? 'open' : ''}><summary>${head}</summary>
+      ${table}</details>`;
   }
 
   function endPanel(st) {
