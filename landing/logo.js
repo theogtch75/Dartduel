@@ -51,7 +51,7 @@ export function createLogo(renderer, { lite = false } = {}) {
   st.dispose(); pmrem.dispose();
 
   const steel = new THREE.MeshPhysicalMaterial({ color: 0xc4c8cc, metalness: 1, roughness: 0.35, anisotropy: 0.8, anisotropyRotation: Math.PI / 2, envMap: envRT.texture, envMapIntensity: 1.4 });
-  const red = new THREE.MeshPhysicalMaterial({ color: 0xb01e18, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.35, envMap: envRT.texture, envMapIntensity: 0.4 });
+  const red = new THREE.MeshPhysicalMaterial({ color: 0x6d28d9, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.25, envMap: envRT.texture, envMapIntensity: 0.4 });
   const curveSegments = lite ? 32 : 96, bevelSegments = lite ? 2 : 4;
 
   // The D: 512-unit logo space, stroke sw around radius R, straight back at xs.

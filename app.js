@@ -6,6 +6,8 @@ import * as cloud from './cloud.js';
 import { COUNTRIES, flag, countryName, guessCountry } from './countries.js';
 
 const $app = document.getElementById('app');
+// Test copy of the site (staging branch, served under /staging/): always show a badge.
+if (/\/staging\/?$/.test(location.pathname.replace(/[^/]*$/, ''))) document.body.insertAdjacentHTML('beforeend', '<div class="staging-badge">Staging</div>');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
 (() => { const bg = document.createElement('div'); bg.className = 'bg'; document.body.prepend(bg); })();
 // Loading screen (in index.html): hidden once the 3D intro has drawn, or right away on any other page.
@@ -213,7 +215,8 @@ function playLocal(state) {
   state.cfg = cleanConfig(state.cfg); state.events = cleanEvents(state.events);
   $app.innerHTML = '';
   // Same layout as the online screen: match stats on the left, score and input in the side column.
-  const page = h(`<div class="online localg"><section class="lstats"></section><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></aside></div>`);
+  // Score and keypad on the left, match stats on the right, full width on a computer.
+  const page = h(`<div class="online localg"><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></aside><section class="lstats"></section></div>`);
   const persist = () => localStorage.setItem('dd.local', JSON.stringify(state));
   const push = (ev) => { state.events.push(ev); persist(); gv.render(); };
   const gv = gameView({
@@ -223,6 +226,7 @@ function playLocal(state) {
     onUndo: () => { state.events.pop(); persist(); gv.render(); },
     canInput: () => true,
     onSaveMatch: (st) => saveMatch(st, false),
+    onEnd: () => { localStorage.removeItem('dd.local'); home(); }, // dropped, not saved to the stats
     onRematch: () => { const c = state.cfg; const ns = { cfg: newConfig({ ...c, firstPlayer: (c.firstPlayer + 1) % c.names.length }), events: [] }; localStorage.setItem('dd.local', JSON.stringify(ns)); playLocal(ns); },
   });
   currentDartSink = push;
@@ -275,6 +279,7 @@ async function onlineGame(room, link, slot) {
   </div>`);
   $app.append(el);
   wireSegs(el);
+  cloud.loadLayout().then((l) => { if (el.isConnected) applyLayout(el, l); }).catch(() => {});
   el.querySelector('#back').onclick = async () => {
     const inv = sessionStorage.getItem('dd.inv.' + link);
     if (inv) await cloud.deleteInvite(inv).catch(() => {});
@@ -360,6 +365,8 @@ async function onlineGame(room, link, slot) {
     canInput: () => isHost || !!net?.connected,
     onSaveMatch: (st) => saveMatch(st, true),
     onState: (st) => focusBoard(st),
+    // Host only: stops the match for both players and goes back to the match setup.
+    onEnd: isHost ? () => { state.cfg = null; state.events = []; el.querySelector('#matchsetup').open = true; gv.render(); broadcast(); } : undefined,
     onRematch: isHost ? () => { const c = state.cfg; startMatch(newConfig({ ...c, names: state.names.slice(), firstPlayer: 1 - c.firstPlayer })); } : undefined,
   });
   currentDartSink = (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev });
@@ -551,17 +558,18 @@ function home() {
   const hasLocal = !!localStorage.getItem('dd.local');
   const me = cloud.account()?.username ? cloud.account() : null;
   if (me) store.name = me.username;
-  setBg(true, true);
+  setBg(true, !me);
+  // With an account the 3D intro plays on the sign-in page; the menu opens straight away with the logo on top.
   const el = h(`<div class="homewrap">
-  <a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
+  ${me ? '' : `<a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
   <section class="landing" id="landing">
     <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1></div>
-  </section>
-  <div class="page home" id="menu">
+  </section>`}
+  <div class="page home ${me ? 'm-direct' : ''}" id="menu">
+    ${me ? '<img class="m-logo" src="icons/logo-lockup.png" alt="DartDuel">' : ''}
     <div class="m-top">
       ${me ? `<div class="m-me"><span class="lbl">${t('Player')}</span><b>${me.country ? `<span class="flag">${flag(me.country)}</span>` : ''}${esc(me.username)}</b><button class="ghost" id="signout">${t('Sign out')}</button><input id="name" type="hidden" value="${esc(me.username)}"></div>`
         : `<label class="m-name"><span>${t('Name')}</span><input id="name" value="${esc(store.name)}" placeholder="${t('Name')}" maxlength="20" autocomplete="nickname"></label>`}
-      <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
     </div>
     <div class="m-modes">
     <section class="m-mode m-online">
@@ -582,9 +590,9 @@ function home() {
       ${friendsBox()}
     </div>
   </div></div>`);
-  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').type !== 'hidden' && el.querySelector('#name').focus({ preventScroll: true }); };
+  if (!me) el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').type !== 'hidden' && el.querySelector('#name').focus({ preventScroll: true }); };
   // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
-  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
+  if (!me) mountIntro(el);
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
   const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = t('Password: 8 characters minimum.'); el.querySelector('#pwd').focus(); return null; } return p; };
@@ -607,11 +615,85 @@ function home() {
   el.querySelector('#signout')?.addEventListener('click', () => { cloud.signOut(); route(); });
   el.querySelector('#friends')?.addEventListener('click', () => friendsPage());
   if (me) friendsCount().then((n) => { const b = el.querySelector('#friends'); if (b?.isConnected && n) b.innerHTML = n; }).catch(() => {});
-  if (authMsg) { perr.textContent = authMsg; authMsg = ''; requestAnimationFrame(() => el.querySelector('#menu').scrollIntoView()); }
+  if (me) cloud.isAdmin().then((ok) => {
+    const sec = el.querySelector('.m-second');
+    if (!ok || !sec?.isConnected) return;
+    sec.insertAdjacentHTML('beforeend', `<section><h2 class="m-h2">${t('Admin')}</h2><button class="ghost" id="admin">${t('Online screen')}</button></section>`);
+    sec.querySelector('#admin').onclick = () => adminPage();
+  }).catch(() => {});
+  if (homeNote) { el.querySelector('#menu').insertAdjacentHTML('afterbegin', `<p class="m-note">${esc(homeNote)}</p>`); homeNote = ''; }
   syncStats(() => { const b = el.querySelector('#stats'); if (b?.isConnected) b.innerHTML = statsLine(); });
-  el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; saveName(); setLang(b.dataset.l); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); };
   $app.append(el);
   if (pendingJoin) el.querySelector('#menu').scrollIntoView();
+}
+
+// ---------- Admin: online screen layout ----------
+// Applies the shared layout to an online screen (.online element). Values are already clamped by cloud.cleanLayout.
+function applyLayout(el, l) {
+  const stage = el.querySelector('.stage'), side = el.querySelector('.side');
+  if (!stage || !side || matchMedia('(max-width: 980px)').matches) return;
+  const left = l.side === 'left';
+  el.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
+  side.style.order = left ? '-1' : '';
+  stage.style.gridTemplateColumns = `${l.board}fr ${l.board}fr ${100 - l.board}fr ${100 - l.board}fr`;
+  stage.style.gridTemplateRows = l.thumbs ? `minmax(0, 1fr) ${l.thumbs}px` : 'minmax(0, 1fr) 0px';
+}
+
+async function adminPage() {
+  setBg('calm');
+  $app.innerHTML = '';
+  if (!(await cloud.isAdmin().catch(() => false))) { home(); return; }
+  let l = await cloud.loadLayout();
+  const el = h(`<div class="page admin">
+    <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Online screen')}</h2><span></span></header>
+    <div class="ad-grid">
+      <section class="card ad-form">
+        <label class="field"><span>${t('Scores side')}</span><select id="side"><option value="left">${t('Left')}</option><option value="right">${t('Right')}</option></select></label>
+        <label class="field"><span>${t('Score column width')} <b id="v-score"></b></span><input type="range" id="score" min="360" max="760" step="10"></label>
+        <label class="field"><span>${t('Opponent board share')} <b id="v-board"></b></span><input type="range" id="board" min="30" max="80" step="5"></label>
+        <label class="field"><span>${t('Small feeds height')} <b id="v-thumbs"></b></span><input type="range" id="thumbs" min="0" max="220" step="10"></label>
+        <div class="row-actions"><button class="primary" id="save">${t('Save for everyone')}</button><button class="ghost" id="reset">${t('Reset')}</button></div>
+        <p class="ad-msg" id="msg"></p>
+      </section>
+      <div class="ad-prev"><div class="online">
+        <section class="stage">
+          <div class="vbox board focus"><span class="vl">${t('Opponent’s board')}</span></div>
+          <div class="vbox board"><span class="vl">${t('My board')}</span></div>
+          <div class="vbox face opp"><span class="vl">${t('Opponent')}</span></div>
+          <div class="vbox face"><span class="vl">${t('Me')}</span></div>
+        </section>
+        <aside class="side"><div class="ad-score">${t('Scores')}</div><div class="ad-keys">${t('Keypad')}</div></aside>
+      </div></div>
+    </div>
+  </div>`);
+  const $ = (q) => el.querySelector(q);
+  const prev = $('.ad-prev .online');
+  const show = () => {
+    $('#side').value = l.side; $('#score').value = l.score; $('#board').value = l.board; $('#thumbs').value = l.thumbs;
+    $('#v-score').textContent = l.score + ' px'; $('#v-board').textContent = l.board + ' %'; $('#v-thumbs').textContent = l.thumbs + ' px';
+    // The preview is drawn at a fixed 1440 px wide screen, scaled down to fit.
+    const w = $('.ad-prev').clientWidth || 720;
+    prev.style.transform = `scale(${w / 1440})`;
+    $('.ad-prev').style.height = `${Math.round(900 * w / 1440)}px`;
+    const left = l.side === 'left';
+    prev.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
+    prev.querySelector('.side').style.order = left ? '-1' : '';
+    const st = prev.querySelector('.stage');
+    st.style.gridTemplateColumns = `${l.board}fr ${l.board}fr ${100 - l.board}fr ${100 - l.board}fr`;
+    st.style.gridTemplateRows = `minmax(0, 1fr) ${l.thumbs}px`;
+  };
+  const read = () => { l = cloud.cleanLayout({ side: $('#side').value, score: $('#score').value, board: $('#board').value, thumbs: $('#thumbs').value }); show(); $('#msg').textContent = ''; };
+  el.querySelectorAll('select, input').forEach((i) => i.addEventListener('input', read));
+  $('#reset').onclick = () => { l = { ...cloud.LAYOUT_DEFAULT }; show(); };
+  $('#save').onclick = async () => {
+    $('#msg').textContent = t('Saving…');
+    try { l = await cloud.saveLayout(l); $('#msg').textContent = t('Saved. New online games use this layout.'); }
+    catch { $('#msg').textContent = t('Could not save. Check that your account is an admin.'); }
+  };
+  $('#back').onclick = home;
+  $app.append(el);
+  new ResizeObserver(show).observe($('.ad-prev'));
+  show();
 }
 
 async function enterRoom(link, password, slot) {
@@ -631,7 +713,7 @@ function passwordPage(link, slot) {
 
 // ---------- Compte : connexion Google, pseudo, amis ----------
 // Back from Google: the token leaves the address bar at once, then the session is opened.
-let authMsg = '';
+let authMsg = '', authNote = '', homeNote = '';
 async function finishSignIn(p) {
   try {
     await cloud.completeSignIn(p);
@@ -646,23 +728,56 @@ async function finishSignIn(p) {
   route();
 }
 
+// 3D intro (rotating board, then the logo) above a panel; WebGL or module failure leaves the static title.
+function mountIntro(el) {
+  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
+}
+
+// Simple pages of the account flow (choose a username): logo on top, form below.
 function authShell(inner) {
   setBg(true);
   $app.innerHTML = '';
   const el = h(`<div class="page narrow auth">
     <img class="auth-logo" src="icons/logo-lockup.png" alt="DartDuel">
     ${inner}
-    <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
   </div>`);
-  el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; setLang(b.dataset.l); route(); };
   $app.append(el);
   return el;
 }
 
+// Entry page: the 3D intro, then Sign up / Sign in, then Google.
+let authMode = sessionStorage.getItem('dd.authmode') === 'signin' ? 'signin' : 'signup';
 function signInPage() {
-  const el = authShell(`<button class="primary block g-in" id="signin">${icon.google}${t('Continue with Google')}</button><div class="err" id="aerr">${esc(authMsg)}</div>`);
+  setBg(true, true);
+  $app.innerHTML = '';
+  const el = h(`<div class="homewrap">
+  <a class="skip" href="#menu" id="skip">${t('Skip to sign in')}</a>
+  <section class="landing" id="landing">
+    <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1></div>
+  </section>
+  <div class="page home a-menu" id="menu">
+    <div class="a-panel">
+      <div class="a-tabs" role="tablist">
+        <button role="tab" data-m="signup">${t('Sign up')}</button>
+        <button role="tab" data-m="signin">${t('Sign in')}</button>
+      </div>
+      <h2 class="a-h" id="ah"></h2>
+      <button class="primary a-google" id="signin">${icon.google}<span>${t('Continue with Google')}</span></button>
+      <div class="err" id="aerr">${esc(authMsg)}</div>
+    </div>
+  </div></div>`);
   authMsg = '';
-  el.querySelector('#signin').onclick = () => { sessionStorage.setItem('dd.next', location.hash); cloud.signIn(); };
+  const set = (m) => {
+    authMode = m;
+    el.querySelectorAll('.a-tabs button').forEach((b) => { const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    el.querySelector('#ah').textContent = m === 'signup' ? t('Create your account') : t('Welcome back');
+  };
+  set(authMode);
+  el.querySelector('.a-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.m); };
+  el.querySelector('#signin').onclick = () => { sessionStorage.setItem('dd.next', location.hash); sessionStorage.setItem('dd.authmode', authMode); cloud.signIn(); };
+  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); };
+  $app.append(el);
+  mountIntro(el);
 }
 
 function countryOptions(sel) {
@@ -674,7 +789,7 @@ function countryOptions(sel) {
 function profilePage() {
   const a = cloud.account();
   const suggest = cleanName(a?.name || store.name || '', '').normalize('NFD').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-  const el = authShell(`<h2 class="auth-h">${t('Create your player')}</h2>
+  const el = authShell(`${authNote ? `<p class="auth-note">${esc(authNote)}</p>` : ''}<h2 class="auth-h">${t('Create your player')}</h2>
     <label class="field"><span class="lbl">${t('Username')}</span><input id="un" value="${esc(suggest)}" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('3 to 16 letters, digits or _')}"></label>
     <label class="field"><span class="lbl">${t('Country')}</span><select id="cc"><option value="">—</option>${countryOptions(guessCountry())}</select></label>
     <button class="primary block" id="ok">${t('Create account')}</button>
@@ -753,10 +868,13 @@ async function route() {
   if (cloud.cloudEnabled && !(validKey(params.get('k')) && params.get('cam') === '1')) {
     const a = cloud.account();
     if (!a) return signInPage();
+    const mode = sessionStorage.getItem('dd.authmode'); // only set right after a Google sign-in
+    sessionStorage.removeItem('dd.authmode');
     if (!a.username) {
       let p = null;
       try { p = await cloud.loadProfile(); } catch (e) { if (e.message === 'signed-out') return signInPage(); }
-      if (!p) return profilePage();
+      if (!p) { authNote = mode === 'signin' ? t('No account yet for this Google account. Create your player to continue.') : ''; return profilePage(); }
+      if (mode === 'signup') homeNote = t('You already have an account with this Google account. You are signed in.');
     }
     store.name = cloud.account().username;
   }

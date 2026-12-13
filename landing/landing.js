@@ -13,6 +13,10 @@ export function mountLanding(root) {
   root.innerHTML = `<div class="ld-track ld-scroll"><div class="ld-stage">
       <canvas class="ld-canvas" aria-hidden="true"></canvas>
       <div class="ld-layer ld-l1"><h1 class="ld-title"><img class="ld-logo" alt="DartDuel"></h1></div>
+      <div class="ld-hud" aria-hidden="true"><svg class="ld-hud-lines"></svg>
+        <div class="ld-read"><span>ROT <b id="hr">0.0°</b></span><span>DIST <b id="hd">0.00 m</b></span><span>LUX <b id="hl">0</b></span></div>
+        <i class="ld-corner tl"></i><i class="ld-corner tr"></i><i class="ld-corner bl"></i><i class="ld-corner br"></i>
+      </div>
       <span class="ld-hint" aria-hidden="true"></span>
     </div></div>`;
   root.classList.add('ld-on');
@@ -39,6 +43,53 @@ export function mountLanding(root) {
   const fill = new THREE.DirectionalLight(0xfff3ea, 1.6);
   fill.position.set(4, 5, 12);
   scene.add(fill);
+  // Violet rim light from behind: outlines the surround edge against the dark background.
+  const rim = new THREE.DirectionalLight(0x8b5cf6, 5);
+  rim.position.set(-6, 4, -8);
+  scene.add(rim);
+  const rim2 = new THREE.DirectionalLight(0x6d28d9, 3);
+  rim2.position.set(7, -3, -6);
+  scene.add(rim2);
+
+  // Spec callouts pinned to the board while it faces the viewer (regulation sizes; 1 scene unit = 100 mm).
+  const hud = q('.ld-hud'), svg = q('.ld-hud-lines');
+  const deg = (d) => THREE.MathUtils.degToRad(d);
+  const CALL = [
+    { r: 0.0, a: 0, dx: 1, dy: 1.6, k: 'Bullseye', v: '12.7 mm' },
+    { r: 1.03, a: deg(36), dx: 1, dy: -1.3, k: 'Treble ring', v: '8 mm' },
+    { r: 1.66, a: deg(208), dx: -1, dy: 0.5, k: 'Double ring', v: 'Ø 340 mm' },
+    { r: 2.255, a: deg(150), dx: -1, dy: -0.6, k: 'Board', v: 'Ø 451 mm' },
+  ].map((c) => {
+    const el = document.createElement('div'); el.className = 'ld-call';
+    el.innerHTML = `<span>${c.k}</span><b>${c.v}</b>`; hud.append(el);
+    return { ...c, el, p: new THREE.Vector3(Math.cos(c.a) * c.r, Math.sin(c.a) * c.r, 0.06) };
+  });
+  const lines = CALL.map(() => { const l = document.createElementNS('http://www.w3.org/2000/svg', 'path'); svg.append(l); return l; });
+  const dot = CALL.map(() => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('r', '3'); svg.append(c); return c; });
+  const rd = { r: q('#hr'), d: q('#hd'), l: q('#hl') };
+  const v3 = new THREE.Vector3();
+  function placeHud() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    const clamp01 = (x) => Math.max(0, Math.min(1, x));
+    // Shown once the face has turned towards the viewer, gone as the board backs away.
+    const k = clamp01((st.spin - Math.PI * 1.72) / (Math.PI * 0.18)) * clamp01((27 - st.cz) / 7) * (lite ? 0 : 1);
+    hud.style.opacity = Math.min(1, 0.35 + k) * st.fade;
+    rd.r.textContent = `${((st.spin * 180 / Math.PI) % 360).toFixed(1)}°`;
+    rd.d.textContent = `${(Math.hypot(st.cx, st.cy, st.cz) / 10).toFixed(2)} m`;
+    rd.l.textContent = String(Math.round(st.light * 20));
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    CALL.forEach((c, i) => {
+      board.localToWorld(v3.copy(c.p)).project(camera);
+      const x = (v3.x + 1) / 2 * W, y = (1 - v3.y) / 2 * H;
+      const ex = x + c.dx * Math.min(220, W * 0.13), ey = y + c.dy * 70;
+      lines[i].setAttribute('d', `M${x},${y} L${ex},${ey} L${ex + c.dx * 40},${ey}`);
+      lines[i].style.strokeDashoffset = String(400 * (1 - k));
+      dot[i].setAttribute('cx', x); dot[i].setAttribute('cy', y);
+      dot[i].style.opacity = k;
+      c.el.style.opacity = clamp01(k * 1.6 - 0.6);
+      c.el.style.transform = `translate(${c.dx > 0 ? ex + c.dx * 48 : ex + c.dx * 48 - c.el.offsetWidth}px, ${ey - c.el.offsetHeight / 2}px)`;
+    });
+  }
 
   const st = { spin: Math.PI, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0, up: 0 };
   const layer = q('.ld-l1');
@@ -55,6 +106,7 @@ export function mountLanding(root) {
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
     canvas.style.opacity = st.fade;
+    placeHud();
     place();
   };
   // Logo layer: centred during the intro, then it rises and shrinks to sit at the top of the menu (one page).
@@ -76,6 +128,7 @@ export function mountLanding(root) {
   const tl = gsap.timeline({ paused: true, onUpdate: () => {
     done = st.fade <= 0;
     canvas.style.visibility = done ? 'hidden' : '';
+    hud.style.visibility = done ? 'hidden' : '';
     hint.style.opacity = Math.max(0, 1 - tl.progress() * 12);
     if (skip) skip.hidden = tl.progress() > 0.97;
     if (!done) draw(); else place();

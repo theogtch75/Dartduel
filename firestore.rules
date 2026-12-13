@@ -90,5 +90,22 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
       allow delete: if allowed() && (me() == resource.data.from || me() == resource.data.to);
     }
+
+    // Admins: admins/{uid} is created by hand in the Firebase console, never from the app.
+    function isAdmin() { return allowed() && exists(doc('admins', me())); }
+    match /admins/{uid} {
+      allow get: if allowed() && me() == uid;
+    }
+
+    // Online screen layout: everyone signed in reads it, only an admin changes it.
+    match /config/{id} {
+      allow get: if allowed();
+      allow write: if isAdmin() && id == 'online'
+        && request.resource.data.keys().hasOnly(['side', 'score', 'thumbs', 'board'])
+        && request.resource.data.side in ['left', 'right']
+        && request.resource.data.score is int && request.resource.data.score >= 360 && request.resource.data.score <= 760
+        && request.resource.data.thumbs is int && request.resource.data.thumbs >= 0 && request.resource.data.thumbs <= 220
+        && request.resource.data.board is int && request.resource.data.board >= 30 && request.resource.data.board <= 80;
+    }
   }
 }

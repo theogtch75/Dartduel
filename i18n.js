@@ -22,7 +22,7 @@ const FR = {
   '{v} is not possible with 3 darts': '{v} impossible en 3 fléchettes',
   'Darts at a double': 'Fléchettes au double', 'Darts to check out': 'Fléchettes pour finir',
   'Match stats': 'Stats du match', '{name} wins': '{name} gagne', 'Rematch': 'Revanche',
-  'The host starts the rematch': 'L’hôte lance la revanche', 'Undo last entry': 'Annuler la dernière saisie',
+  'The host starts the rematch': 'L’hôte lance la revanche', 'Undo last entry': 'Annuler la dernière saisie', 'End match': 'Fin de partie', 'Tap again to end': 'Appuie encore pour finir',
   'Waiting for the host…': 'En attente de l’hôte…',
   'Average': 'Moyenne', 'First 9': '9 premières', 'Best leg': 'Meilleur leg', 'Highest score': 'Plus grosse visite',
   'Darts thrown': 'Fléchettes', 'Marks per round': 'Marks par tour', ' darts': ' fl.',
@@ -69,6 +69,9 @@ const FR = {
   'Already friends or request pending.': 'Déjà amis ou demande en attente.', '{n} friends': '{n} amis', '1 friend': '1 ami',
   'Invite': 'Inviter', 'Add a friend to play online.': 'Ajoute un ami pour jouer en ligne.', 'Could not send the invite. Try again.': 'Invitation non envoyée. Réessaie.',
   '{n} invites you to play': '{n} t’invite à jouer', 'Waiting for {n}': 'En attente de {n}',
+  'Sign up': 'Inscription', 'Sign in': 'Connexion', 'Create your account': 'Crée ton compte', 'Welcome back': 'Content de te revoir', 'Skip to sign in': 'Aller à la connexion',
+  'No account yet for this Google account. Create your player to continue.': 'Pas encore de compte avec ce compte Google. Crée ton joueur pour continuer.',
+  'You already have an account with this Google account. You are signed in.': 'Tu as déjà un compte avec ce compte Google. Tu es connecté.',
   'Account': 'Compte', 'Sign out': 'Se déconnecter', 'Sign-in failed. Try again.': 'La connexion a échoué. Réessaie.',
   'Synced with your Google account.': 'Synchronisé avec ton compte Google.',
   'Delete all stats, on every device signed in to this account?': 'Effacer toutes les stats, sur tous les appareils connectés à ce compte ?',
@@ -76,8 +79,8 @@ const FR = {
   'My computer': 'Mon ordinateur', 'Opponent computer': 'Ordinateur adverse', 'connected, verified': 'connecté, vérifié', 'waiting': 'en attente',
 };
 
-const saved = localStorage.getItem('dd.lang');
-export let lang = saved === 'fr' || saved === 'en' ? saved : ((navigator.language || '').toLowerCase().startsWith('fr') ? 'fr' : 'en');
+// English only for now (Théo's choice); the French strings stay here for later.
+export let lang = 'en';
 document.documentElement.lang = lang;
 
 export const t = (s, vars) => {
