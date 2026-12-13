@@ -286,3 +286,50 @@ export function gameView(opts) {
 }
 
 export { onDouble };
+
+// Dropdown in the site's style instead of the browser's own menu (Safari's looks out of place).
+// Keeps the <select> as the source of truth (hidden), so forms read .value and get 'change' as before.
+export function niceSelect(sel, { search = false, placeholder = '' } = {}) {
+  sel.classList.add('ns-native');
+  sel.tabIndex = -1;
+  const w = h(`<div class="ns"><button type="button" class="ns-btn" aria-haspopup="listbox" aria-expanded="false"><span class="ns-val"></span><svg class="ns-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="ns-pop" hidden>${search ? `<input class="ns-q" placeholder="${t('Search')}" autocomplete="off" spellcheck="false">` : ''}<ul class="ns-list" role="listbox"></ul></div></div>`);
+  sel.after(w);
+  const btn = w.querySelector('.ns-btn'), pop = w.querySelector('.ns-pop'), list = w.querySelector('.ns-list'), q = w.querySelector('.ns-q');
+  const opts = () => [...sel.options].filter((o) => o.value !== '');
+  const sync = () => { const o = sel.selectedOptions[0]; const v = o && o.value !== '' ? o.textContent : (placeholder || o?.textContent || ''); w.querySelector('.ns-val').textContent = v; btn.classList.toggle('ph', !o || o.value === ''); };
+  let hi = 0;
+  const render = () => {
+    const f = (q?.value || '').trim().toLowerCase();
+    // Best matches first: the name starts with the search, then a word in it does, then it just contains it.
+    const name = (o) => o.textContent.toLowerCase().replace(/^[^a-z0-9]+/, '');
+    const rank = (o) => { const n = name(o); return n.startsWith(f) ? 0 : n.split(/[\s\-(]+/).some((w) => w.startsWith(f)) ? 1 : 2; };
+    const items = opts().filter((o) => !f || o.textContent.toLowerCase().includes(f)).map((o, i) => [o, f ? rank(o) : 0, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([o]) => o);
+    hi = Math.max(0, Math.min(hi, items.length - 1));
+    list.innerHTML = items.length ? items.map((o, i) => `<li role="option" data-v="${esc(o.value)}" class="${o.selected ? 'sel' : ''} ${i === hi ? 'hi' : ''}" aria-selected="${o.selected}">${esc(o.textContent)}</li>`).join('') : `<li class="none">${t('No match')}</li>`;
+  };
+  const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); w.classList.remove('open'); };
+  const open = () => {
+    pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); w.classList.add('open');
+    if (q) q.value = '';
+    hi = Math.max(0, opts().findIndex((o) => o.selected));
+    render();
+    (q || btn).focus();
+    list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+  };
+  const pick = (v) => { sel.value = v; sync(); close(); sel.dispatchEvent(new Event('change', { bubbles: true })); btn.focus(); };
+  btn.onclick = () => (pop.hidden ? open() : close());
+  list.onclick = (e) => { const li = e.target.closest('li[data-v]'); if (li) pick(li.dataset.v); };
+  const keys = (e) => {
+    const items = [...list.querySelectorAll('li[data-v]')];
+    if (e.key === 'Escape') { close(); btn.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (pop.hidden) { open(); return; } hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length); items.forEach((li, i) => li.classList.toggle('hi', i === hi)); items[hi]?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter' && !pop.hidden) { e.preventDefault(); if (items[hi]) pick(items[hi].dataset.v); }
+  };
+  w.addEventListener('keydown', keys);
+  q?.addEventListener('input', () => { hi = 0; render(); });
+  document.addEventListener('pointerdown', (e) => { if (!w.contains(e.target)) close(); });
+  sel.addEventListener('change', sync);
+  sync();
+  return w;
+}

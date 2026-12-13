@@ -1,5 +1,5 @@
 // Front-end demo backend (staging only): same API as cloud.js, all in memory / sessionStorage, no network.
-export { USERNAME_RE, LAYOUT_DEFAULT, cleanLayout, cleanMatch } from './cloud.js';
+export { USERNAME_RE, LAYOUT_DEFAULT, cleanLayout, cleanMatch, GAME_RE } from './cloud.js';
 import { LAYOUT_DEFAULT, cleanLayout } from './cloud.js';
 import { AS } from './env.js';
 
@@ -29,14 +29,19 @@ let friends = [
   { id: 'demo-me_l3', uid: 'l3', username: 'Lea_180', status: 'incoming' },
   { id: 'demo-me_s4', uid: 's4', username: 'Sam', status: 'sent' },
 ];
-export async function findPlayer(u) { return { uid: 'x' + u, username: u, country: 'GB' }; }
+export async function findPlayer(u) { return POOL.includes(u) ? { uid: 'x' + u, username: u, country: 'GB' } : null; }
 export async function listFriends() { return friends.map((f) => ({ ...f })); }
-export async function addFriend(u) { const p = await findPlayer(u); friends.push({ id: 'demo-me_' + p.uid, uid: p.uid, username: u, status: 'sent' }); return p; }
+export async function addFriend(u) { const p = await findPlayer(u); if (!p) throw new Error('unknown'); friends.push({ id: 'demo-me_' + p.uid, uid: p.uid, username: u, status: 'sent' }); return p; }
 export async function acceptFriend(id) { friends = friends.map((f) => (f.id === id ? { ...f, status: 'friend' } : f)); }
 export async function removeFriend(id) { friends = friends.filter((f) => f.id !== id); }
 export async function sendInvite() {}
-export async function listInvites() { return []; }
-export async function deleteInvite() {}
+// One pending invite on the staging menu, so the notice can be seen (Decline hides it for the session).
+export async function listInvites() {
+  if (AS || sessionStorage.getItem('dd.demo.noinv') === '1') return [];
+  return [{ id: 'demo-me_m2', from: 'm2', username: 'MaxTreble', link: 'DemoInviteFromMaxTrebl', key: 'e'.repeat(64), game: '301 · first to 2 · double out', at: Date.now() }];
+}
+export async function deleteInvite(id) { if (id === 'demo-me_m2') sessionStorage.setItem('dd.demo.noinv', '1'); }
+export async function inviteExists() { return true; }
 export const inviteId = (uid) => ['demo-me', uid].sort().join('_');
 let layout = { ...LAYOUT_DEFAULT };
 export async function loadLayout() { return { ...layout }; }
@@ -49,4 +54,11 @@ export function startPresence() {}
 export async function lastSeen(uids) {
   const at = { v1: Date.now() - 20e3, 'demo-me': Date.now() - 20e3, m2: Date.now() - 3 * 3600e3 };
   return Object.fromEntries(uids.map((u) => [u, at[u] || 0]));
+}
+
+const POOL = ['Vincent', 'Valentin_D', 'Victor180', 'Vic_darts', 'MaxTreble', 'Lea_180', 'Sam', 'Samir_93', 'Tom_darts', 'Theo_gtch75', 'Bullseye_Bob'];
+export async function searchUsers(prefix) {
+  const p = String(prefix || '').toLowerCase();
+  if (!p) return [];
+  return POOL.filter((u) => u.toLowerCase().startsWith(p) && u !== ME.username).slice(0, 8).map((u) => ({ uid: 'x' + u, username: u, country: ['FR', 'GB', 'BE', 'NL'][u.length % 4] }));
 }

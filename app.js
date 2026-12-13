@@ -1,7 +1,7 @@
 import { DEMO, AS } from './env.js';
 import { newConfig, compute, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
 import { startComputer as realComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
-import { h, esc, icon, gameView, setupForm, wireSegs, segVal, statRows } from './ui.js';
+import { h, esc, icon, gameView, setupForm, wireSegs, segVal, statRows, niceSelect } from './ui.js';
 import { t, lang, setLang, locale } from './i18n.js';
 import * as realCloud from './cloud.js';
 import * as demoCloud from './cloud-demo.js';
@@ -51,6 +51,18 @@ function saveMatch(st, online) {
   // Signed in: copy to the account. Offline or failing: it stays queued and goes up at the next sync.
   cloud.pushMatch(m).catch(() => {});
 }
+
+// A player who leaves a match alone loses it by forfeit: the legs played so far count in the stats.
+function saveForfeit(st, loser) {
+  if (!st || st.cfg.names.length !== 2) return;
+  const all = store.matches;
+  if (all.some((m) => m.id === st.cfg.id)) return;
+  const m = { id: st.cfg.id, date: Date.now(), mode: st.cfg.mode, start: st.cfg.startScore, online: true, names: st.cfg.names, legsWon: st.legsWon, winner: 1 - loser, forfeit: loser, stats: st.cfg.names.map((_, i) => summarize(st, i)) };
+  all.push(m);
+  store.matches = all;
+  cloud.pushMatch(m).catch(() => {});
+}
+const gameText = (c) => `${c.mode === 'cricket' ? 'Cricket' : c.startScore} · ${t('first to {n}', { n: c.legsToWin })}${c.mode !== 'cricket' && c.doubleOut ? ' · ' + t('double out') : ''}`;
 
 // ---------- Compte Google (facultatif) ----------
 // Merges the account's matches into this device's list; calls back only if something changed.
@@ -130,7 +142,7 @@ function statsPage(who) {
   const hist = list.map(({ m, k }) => {
     const i = m.names.indexOf(me), others = m.names.map((_, j) => j).filter((j) => j !== i), s = m.stats[i] || {};
     const won = m.winner === i;
-    return `<tr class="hm ${won ? 'w' : 'l'}" data-k="${k}"><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.online ? `<span class="tag">${t('online')}</span>` : `<span class="tag">${t('local')}</span>`}</td><td>${others.length ? `${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}` : t('Solo')}</td><td class="res">${won ? t('W') : t('L')} ${[m.legsWon[i], ...others.map((o) => m.legsWon[o])].join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td><td class="chev">›</td></tr>`;
+    return `<tr class="hm ${won ? 'w' : 'l'}" data-k="${k}"><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.online ? `<span class="tag">${t('online')}</span>` : `<span class="tag">${t('local')}</span>`}${Number.isInteger(m.forfeit) ? `<span class="tag ff">${t('forfeit')}</span>` : ''}</td><td>${others.length ? `${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}` : t('Solo')}</td><td class="res">${won ? t('W') : t('L')} ${[m.legsWon[i], ...others.map((o) => m.legsWon[o])].join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td><td class="chev">›</td></tr>`;
   }).join('');
   const friendNames = names.filter((n) => n !== mine);
   body.innerHTML = `
@@ -142,7 +154,7 @@ function statsPage(who) {
       </div>
       <div class="st-acts">
         ${friendView ? `<button class="ghost" id="mine">${t('My statistics')}</button>` : ''}
-        <label class="st-pick"><span>${t('See friend statistics')}</span><select id="pick"><option value="">${t('Choose a friend')}</option>${friendNames.map((n) => `<option ${n === me ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <div class="st-pick"><span>${t('Friend statistics')}</span><select id="pick"><option value="">${t('Choose a friend')}</option>${friendNames.map((n) => `<option ${n === me ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       </div>
     </section>
     ${friendView ? `<p class="note">${t('From the matches you played together.')}</p>` : ''}
@@ -153,6 +165,7 @@ function statsPage(who) {
     ${friendView ? '' : `<p class="note">${acc ? t('Synced with your Google account.') : t('Saved on this device only.')}</p>
     <button class="ghost danger" id="clear">${t('Clear history')}</button>`}`;
   body.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { statsCat = b.dataset.c; statsPage(me); });
+  niceSelect(body.querySelector('#pick'), { search: friendNames.length > 8, placeholder: t('Choose a friend') });
   body.querySelector('#pick').onchange = (e) => { if (e.target.value) statsPage(e.target.value); };
   body.querySelector('#mine')?.addEventListener('click', () => statsPage());
   // Tap a match: its full stat sheet opens below it.
@@ -289,8 +302,9 @@ async function onlineGame(room, link, slot) {
     </section>
     <aside class="side">
       <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button></span></header>
-      <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>${t('Phone and invite')}</span></summary>
+      <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>${t('Board camera')}</span></summary>
         <div class="qrrow"><div class="qr"><img alt="${t('Phone QR code')}" src="${qrImg(camUrl)}"></div><div><ol class="steps"><li>${t('Scan this QR with the iPhone camera')}</li><li>${t('Stand the iPhone next to your board')}</li><li>${t('Put headphones on (no echo)')}</li></ol><p class="warnq">${icon.lock}${t('Keep this QR private: it opens the room.')}</p></div></div>
+        <button class="ghost block" id="nocam">${t('Play without cam')}</button>${DEMO ? `<button class="ghost block demo-only" id="simcam">Simulate phone scan (staging)</button>` : ''}
         ${isHost && !vs ? `<div class="invite"><b>${t('Opponent')}</b><p>${t('Send this link. Give the password another way.')}</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">${t('Copy')}</button></div></div>` : ''}
       </details>
       <div id="approve"></div>
@@ -324,12 +338,17 @@ async function onlineGame(room, link, slot) {
   micBtn.onclick = () => setMic(!(localStream?.getAudioTracks()[0]?.enabled));
   if (!localStream?.getAudioTracks().length) micBtn.disabled = true;
 
+  // Board camera: the phone's QR shows when a match starts, unless the phone is already on or the player chose to play without.
+  let phoneLive = false, noCam = sessionStorage.getItem('dd.nocam.' + room) === '1';
+  const camCard = () => { const c = el.querySelector('#setup'); c.hidden = phoneLive || noCam; if (!c.hidden) c.open = true; };
+  el.querySelector('#nocam').onclick = () => { noCam = true; sessionStorage.setItem('dd.nocam.' + room, '1'); camCard(); };
+  if (noCam) camCard();
   const sndBtn = el.querySelector('#snd');
   const showVideo = (kind, stream) => {
     const v = el.querySelector('#' + kind);
     v.srcObject = stream;
     v.closest('.vbox').classList.toggle('live', !!stream);
-    if (kind === 'myBoard') el.querySelector('#setup').hidden = !!stream; // phone connected: no need for its QR any more
+    if (kind === 'myBoard') { phoneLive = !!stream; el.querySelector('#setup').hidden = phoneLive || noCam; } // phone connected: no need for its QR any more
     if (stream) v.play().catch(() => { sndBtn.hidden = false; });
   };
   sndBtn.onclick = () => { el.querySelectorAll('video').forEach((v) => v.play().catch(() => {})); sndBtn.hidden = true; };
@@ -384,8 +403,8 @@ async function onlineGame(room, link, slot) {
   el.querySelector('#back').onclick = () => {
     const playing = state.cfg && compute(state.cfg, state.events).winner === null;
     if (!playing) { leave(); return; }
-    box().innerHTML = `<div class="card alert"><p>${t('Leave and end the match? It will be cancelled for both of you and not saved.')}</p><div class="two"><button class="primary end-m" id="leaveyes">${t('Leave')}</button><button class="ghost" id="leaveno">${t('Stay')}</button></div></div>`;
-    box().querySelector('#leaveyes').onclick = () => { net?.send({ type: 'left' }); setTimeout(leave, 150); };
+    box().innerHTML = `<div class="card alert"><p>${t('Leave the match? You lose by forfeit and {n} wins. The legs played count in the stats.', { n: `<b>${esc(oppName())}</b>` })}</p><div class="two"><button class="primary end-m" id="leaveyes">${t('Leave and forfeit')}</button><button class="ghost" id="leaveno">${t('Stay')}</button></div></div>`;
+    box().querySelector('#leaveyes').onclick = () => { saveForfeit(compute(state.cfg, state.events), myIndex); net?.send({ type: 'left' }); setTimeout(leave, 150); };
     box().querySelector('#leaveno').onclick = () => { box().innerHTML = ''; };
     box().scrollIntoView({ block: 'nearest' });
   };
@@ -427,8 +446,11 @@ async function onlineGame(room, link, slot) {
     else if (type === 'ended' && !isHost) { clearTimeout(endWait); notice(t('Match cancelled. It was not saved.')); }
     else if (type === 'left') {
       clearTimeout(endWait);
-      if (isHost) cancelMatch(); else { state.cfg = null; state.events = []; gv.render(); }
-      notice(t('{n} left. The match was cancelled and not saved.', { n: `<b>${esc(oppName())}</b>` }), 0);
+      if (state.cfg && compute(state.cfg, state.events).winner === null) {
+        saveForfeit(compute(state.cfg, state.events), 1 - myIndex);
+        if (isHost) cancelMatch(); else { state.cfg = null; state.events = []; gv.render(); }
+        notice(t('{n} left the match: you win by forfeit.', { n: `<b>${esc(oppName())}</b>` }), 0);
+      }
     }
   };
   const END_MSGS = ['endreq', 'endok', 'endno', 'ended', 'left'];
@@ -437,7 +459,7 @@ async function onlineGame(room, link, slot) {
   const startMatch = (cfg) => {
     state.cfg = cfg; state.events = [];
     el.querySelector('#matchsetup').open = false;
-    el.querySelector('#setup').open = false;
+    camCard();
     gv.render(); broadcast();
   };
   const gv = gameView({
@@ -455,8 +477,39 @@ async function onlineGame(room, link, slot) {
   currentDartSink = (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev });
   el.querySelector('#gv').append(gv.el);
   if (isHost) el.querySelector('#go').onclick = () => startMatch(readSetup(el.querySelector('#matchsetup'), state.names.slice()));
+  // Invite sent from the menu with its match settings: wait for the friend, then start that match straight away.
+  let pending = null;
+  try { pending = isHost && !state.cfg ? cleanConfig(JSON.parse(sessionStorage.getItem('dd.pend.' + room) || 'null')) : null; } catch {}
+  const invId = sessionStorage.getItem('dd.inv.' + link);
+  const startPending = () => {
+    if (!pending) return;
+    const c = pending; pending = null;
+    sessionStorage.removeItem('dd.pend.' + room);
+    if (invId) cloud.deleteInvite(invId).catch(() => {});
+    box().innerHTML = '';
+    startMatch(c);
+  };
+  if (pending) {
+    el.querySelector('#matchsetup').hidden = true;
+    box().innerHTML = `<div class="card alert wait"><p>${t('Waiting for {n} to accept', { n: `<b>${esc(vs || t('your friend'))}</b>` })}</p><small>${esc(gameText(pending))}</small><div class="two"><button class="ghost" id="pendx">${t('Cancel invite')}</button></div></div>`;
+    box().querySelector('#pendx').onclick = () => leave();
+    // The friend declined (invite deleted without them joining).
+    const poll = async () => {
+      if (!pending || !el.isConnected) return;
+      const there = invId ? await cloud.inviteExists(invId).catch(() => true) : true;
+      if (!there && pending && !net?.connected) {
+        pending = null; sessionStorage.removeItem('dd.pend.' + room);
+        box().innerHTML = `<div class="card alert"><p>${t('{n} declined the match.', { n: `<b>${esc(vs)}</b>` })}</p><div class="two"><button class="ghost" id="pendback">${t('Back to menu')}</button></div></div>`;
+        box().querySelector('#pendback').onclick = () => leave();
+        return;
+      }
+      setTimeout(poll, 6000);
+    };
+    setTimeout(poll, 6000);
+  }
 
   try {
+    el.querySelector('#simcam')?.addEventListener('click', () => net?.simPhone?.());
     net = await startComputer({
       secret: room, slot, localStream, approve: isHost ? approve : undefined,
       onVideo: showVideo,
@@ -471,7 +524,7 @@ async function onlineGame(room, link, slot) {
         if (ok) setConn('ok', isHost ? t('Opponent connected') : t('Connected · waiting for the host'));
         else setConn('wait', vs ? t('Waiting for {n}', { n: vs }) : t('Waiting for opponent'));
         if (ok && !isHost) net?.send({ type: 'hello', name: myName });
-        if (ok && isHost) broadcast();
+        if (ok && isHost) { broadcast(); if (approval === 'yes') startPending(); }
         gv.render();
       },
       onData: (msg) => {
@@ -484,7 +537,7 @@ async function onlineGame(room, link, slot) {
           } else if (approval === 'yes') { if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg); else if (msg?.type === 'undo') apply({ type: 'undo', by: 1 }); else apply(msg); }
         } else if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg);
         else if (msg?.type === 'state') {
-          if (msg.cfg && !state.cfg) el.querySelector('#setup').open = false; // match starting: room for the scores
+          if (msg.cfg && !state.cfg) setTimeout(camCard); // match starting: scan the phone or play without
           state.cfg = msg.cfg ? cleanConfig(msg.cfg) : null;
           state.events = cleanEvents(msg.events);
           state.names = [cleanName(msg.names?.[0], t('Player 1')), cleanName(msg.names?.[1], t('Player 2'))];
@@ -579,10 +632,11 @@ function statsLine() {
 }
 // Online with an account: play against a friend. The host sends a private invite (room link + random key)
 // that only that friend can read; no password, no link to copy, and the friend is let in automatically.
-function startFriendGame(friend) {
+function startFriendGame(friend, cfg) {
   const link = newRoomSecret();
   const key = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return cloud.sendInvite(friend, link, key).then(() => {
+  return cloud.sendInvite(friend, link, key, gameText(cfg)).then(() => {
+    sessionStorage.setItem('dd.pend.' + key, JSON.stringify(cfg)); // starts as soon as the friend is in
     sessionStorage.setItem('dd.key.' + link, key);
     sessionStorage.setItem('dd.ok.' + key, 'yes');
     sessionStorage.setItem('dd.vs.' + link, friend.username);
@@ -592,7 +646,6 @@ function startFriendGame(friend) {
   });
 }
 function joinFriendGame(inv) {
-  cloud.deleteInvite(inv.id).catch(() => {});
   sessionStorage.setItem('dd.key.' + inv.link, inv.key);
   history.replaceState(null, '', `${baseUrl}#r=${inv.link}&s=B`);
   onlineGame(inv.key, inv.link, 'B');
@@ -614,6 +667,7 @@ function playWithFriends(el, perr) {
   let reqShown = false;
   const refresh = async () => {
     if (!box.isConnected) return;
+    if (box.hidden) { setTimeout(refresh, 30000); return; } // setting up an invite: leave the list alone
     try {
       const l = await cloud.listFriends();
       const fr = l.filter((f) => f.status === 'friend'), inc = l.filter((f) => f.status === 'incoming');
@@ -632,11 +686,21 @@ function playWithFriends(el, perr) {
     setTimeout(refresh, 30000);
   };
   setTimeout(refresh, 0); // after the menu is on the page
-  box.onclick = async (e) => {
+  // Invite = set the match up first (game, legs, who throws first); the friend accepts that match.
+  box.onclick = (e) => {
     const b = e.target.closest('button[data-uid]'); if (!b) return;
-    b.disabled = true; perr.textContent = '';
-    try { await startFriendGame({ uid: b.dataset.uid, username: b.dataset.n }); }
-    catch { b.disabled = false; perr.textContent = t('Could not send the invite. Try again.'); }
+    const friend = { uid: b.dataset.uid, username: b.dataset.n };
+    el.querySelector('.m-invset')?.remove();
+    const me = store.name;
+    const panel = h(`<div class="m-invset"><div class="m-invset-h"><b>${t('Match against {n}', { n: esc(friend.username) })}</b><button class="ghost icon" id="invx" title="${t('Cancel')}">×</button></div>${setupForm({ p1: me, p2: friend.username })}<div class="two"><button class="primary" id="invgo">${t('Send invite')}</button><button class="ghost" id="invno">${t('Cancel')}</button></div></div>`);
+    box.after(panel); wireSegs(panel); box.hidden = true;
+    const close = () => { panel.remove(); box.hidden = false; };
+    panel.querySelector('#invx').onclick = close; panel.querySelector('#invno').onclick = close;
+    panel.querySelector('#invgo').onclick = async (ev) => {
+      ev.target.disabled = true; perr.textContent = '';
+      try { await startFriendGame(friend, readSetup(panel, [me, friend.username])); }
+      catch { ev.target.disabled = false; perr.textContent = t('Could not send the invite. Try again.'); }
+    };
   };
   // Incoming invites: checked now, then every 8 s while the menu is on screen.
   let shown = '';
@@ -647,7 +711,7 @@ function playWithFriends(el, perr) {
     const sig = list.map((i) => i.id + i.link).join();
     if (sig !== shown) {
       shown = sig;
-      invBox.innerHTML = list.map((i) => `<div class="m-invite" data-id="${esc(i.id)}"><span>${t('{n} invites you to play', { n: `<b>${esc(i.username)}</b>` })}</span><button class="primary" data-a="join">${t('Join')}</button><button class="ghost" data-a="no">${t('Decline')}</button></div>`).join('');
+      invBox.innerHTML = list.map((i) => `<div class="m-invite" data-id="${esc(i.id)}"><i class="dot req"></i><span><span>${t('{n} wants to play', { n: `<b>${esc(i.username)}</b>` })}</span>${i.game ? `<small>${esc(i.game)}</small>` : ''}</span><button class="primary" data-a="join">${t('Accept')}</button><button class="ghost" data-a="no">${t('Decline')}</button></div>`).join('');
       invBox.onclick = (e) => {
         const b = e.target.closest('button[data-a]'); if (!b) return;
         const inv = list.find((i) => i.id === b.closest('[data-id]').dataset.id); if (!inv) return;
@@ -838,7 +902,7 @@ async function finishSignIn(p) {
 
 // 3D intro (rotating board, then the logo) above a panel; WebGL or module failure leaves the static title.
 function mountIntro(el) {
-  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
+  import('./landing/landing.js?v=32').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
 }
 
 // Simple pages of the account flow (choose a username): logo on top, form below.
@@ -904,6 +968,7 @@ function signInPage() {
     sessionStorage.setItem('dd.next', location.hash); sessionStorage.setItem('dd.authmode', authMode); cloud.signIn();
   };
   el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); };
+  niceSelect(el.querySelector('#cc'), { search: true, placeholder: t('Choose your country') });
   $app.append(el);
   mountIntro(el);
 }
@@ -923,6 +988,7 @@ function profilePage(pre) {
     <button class="primary block" id="ok">${t('Create account')}</button>
     <div class="err" id="aerr"></div>
     <button class="ghost" id="out">${t('Sign out')}</button>`);
+  niceSelect(el.querySelector('#cc'), { search: true, placeholder: t('Choose your country') });
   const err = el.querySelector('#aerr'), ok = el.querySelector('#ok');
   ok.onclick = async () => {
     const un = el.querySelector('#un').value.trim(), cc = el.querySelector('#cc').value;
@@ -950,7 +1016,7 @@ function friendsPage(tab = 'friends') {
   $app.innerHTML = '';
   const el = h(`<div class="page friends">
     <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Friends')}</h2><span></span></header>
-    <div class="f-add"><input id="who" maxlength="16" placeholder="${t('Username')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" id="add">${t('Add')}</button></div>
+    <div class="f-add"><div class="f-q"><input id="who" maxlength="16" placeholder="${t('Find a player by username')}" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="false"><ul class="f-sug ns-list" id="sug" hidden role="listbox"></ul></div><button class="primary" id="add" disabled>${t('Add')}</button></div>
     <div class="err" id="ferr"></div>
     <div class="seg f-tabs" id="ftabs"></div>
     <div id="lists"><div class="empty">${t('Loading…')}</div></div>
@@ -984,13 +1050,40 @@ function friendsPage(tab = 'friends') {
     try { await (b.dataset.a === 'accept' ? cloud.acceptFriend(id) : cloud.removeFriend(id)); err.textContent = ''; } catch { err.textContent = t('Could not reach the server. Try again.'); }
     load();
   };
+  // Suggestions while typing; a request can only go to a player picked from them (exact username).
+  const who = el.querySelector('#who'), sug = el.querySelector('#sug'), addBtn = el.querySelector('#add');
+  let found = [], qT = 0, qN = 0;
+  const exact = () => found.find((p) => p.username.toLowerCase() === who.value.trim().toLowerCase());
+  const showSug = () => {
+    sug.hidden = !found.length || !!exact() && found.length === 1;
+    who.setAttribute('aria-expanded', String(!sug.hidden));
+    sug.innerHTML = found.map((p) => `<li role="option" data-u="${esc(p.username)}">${p.country ? `<span class="flag">${flag(p.country)}</span>` : ''}${esc(p.username)}</li>`).join('');
+    addBtn.disabled = !exact();
+  };
+  who.addEventListener('input', () => {
+    clearTimeout(qT); err.textContent = '';
+    const v = who.value.trim();
+    if (!v) { found = []; showSug(); return; }
+    addBtn.disabled = !exact();
+    qT = setTimeout(async () => {
+      const n = ++qN;
+      let r = []; try { r = await cloud.searchUsers(v); } catch {}
+      if (n !== qN) return;
+      found = r;
+      showSug();
+      if (!r.length && v.length >= 3) err.textContent = t('No player with this username.');
+    }, 220);
+  });
+  sug.onclick = (e) => { const li = e.target.closest('li[data-u]'); if (!li) return; who.value = li.dataset.u; showSug(); sug.hidden = true; addBtn.focus(); };
+  document.addEventListener('pointerdown', (e) => { if (!el.querySelector('.f-q')?.contains(e.target)) sug.hidden = true; });
   const add = async () => {
-    const who = el.querySelector('#who').value.trim();
-    if (!cloud.USERNAME_RE.test(who)) { err.textContent = t('Username: 3 to 16 letters, digits or _.'); return; }
+    const p0 = exact();
+    if (!p0) { err.textContent = t('Pick a player from the list.'); return; }
+    const who = p0.username;
     el.querySelector('#add').disabled = true;
-    try { const p = await cloud.addFriend(who); err.textContent = ''; el.querySelector('#who').value = ''; err.innerHTML = `<span class="okmsg">${t('Request sent to {n}.', { n: esc(p.username) })}</span>`; }
+    try { const p = await cloud.addFriend(who); err.textContent = ''; el.querySelector('#who').value = ''; found = []; showSug(); err.innerHTML = `<span class="okmsg">${t('Request sent to {n}.', { n: esc(p.username) })}</span>`; }
     catch (e2) { err.textContent = { unknown: t('No player with this username.'), self: t('That’s you.'), exists: t('Already friends or request pending.') }[e2.message] || t('Could not reach the server. Try again.'); }
-    el.querySelector('#add').disabled = false;
+    addBtn.disabled = !exact();
     load();
   };
   el.querySelector('#add').onclick = add;
@@ -1099,7 +1192,11 @@ const DUO_LINK = 'DuoDemoRoomLink000000A', DUO_KEY = 'd'.repeat(64);
 function duoJoin() {
   sessionStorage.setItem('dd.demo.in', '1');
   store.name = cloud.account().username;
-  if (AS === 'theo') { sessionStorage.setItem('dd.ok.' + DUO_KEY, 'yes'); sessionStorage.setItem('dd.vs.' + DUO_LINK, 'Vincent'); }
+  if (AS === 'theo') {
+    sessionStorage.setItem('dd.ok.' + DUO_KEY, 'yes'); sessionStorage.setItem('dd.vs.' + DUO_LINK, 'Vincent');
+    // Théo set up a 501 first to 3 and Vincent accepted: it starts as soon as both screens are up.
+    if (!sessionStorage.getItem('dd.duo.init')) { sessionStorage.setItem('dd.duo.init', '1'); sessionStorage.setItem('dd.pend.' + DUO_KEY, JSON.stringify(newConfig({ names: ['Theo_gtch75', 'Vincent'], legsToWin: 3 }))); }
+  }
   onlineGame(DUO_KEY, DUO_LINK, AS === 'theo' ? 'A' : 'B');
 }
 function duoPage() {

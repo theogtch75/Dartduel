@@ -64,6 +64,8 @@ service cloud.firestore {
     // Username → uid, so friends can be found by username. Unique (create only, never overwritten).
     match /usernames/{key} {
       allow get: if allowed();
+      // Suggestions while typing a friend's username: small pages only (8 per query in the app).
+      allow list: if allowed() && request.query.limit <= 10;
       allow create: if allowed()
         && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == me()
@@ -97,7 +99,8 @@ service cloud.firestore {
     match /invites/{pair} {
       allow read: if allowed() && (me() == resource.data.from || me() == resource.data.to);
       allow create, update: if allowed()
-        && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'link', 'key', 'at'])
+        && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'link', 'key', 'at', 'game'])
+        && (!('game' in request.resource.data) || (request.resource.data.game is string && request.resource.data.game.size() <= 60))
         && request.resource.data.from == me()
         && request.resource.data.to != me()
         && (pair == me() + '_' + request.resource.data.to || pair == request.resource.data.to + '_' + me())

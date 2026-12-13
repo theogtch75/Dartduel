@@ -111,7 +111,9 @@ export function cleanMatch(m) {
     }
     return o;
   };
+  const forfeit = Number.isInteger(m.forfeit) && m.forfeit >= 0 && m.forfeit < n ? { forfeit: m.forfeit } : {};
   return {
+    ...forfeit,
     id: m.id, date: num(m.date) || Date.now(), mode: m.mode === 'cricket' ? 'cricket' : '501',
     start: Number(m.start) === 301 ? 301 : 501, online: m.online === true,
     names: m.names.map((x, i) => cleanName(x, 'Player ' + (i + 1))),
@@ -232,6 +234,25 @@ export async function findPlayer(username) {
   return cleanProfile(uid, await getDoc(path('profiles', uid)));
 }
 
+// Usernames starting with what was typed (case-insensitive), for the add-friend box: [{ uid, username, country }].
+export async function searchUsers(prefix) {
+  const p = String(prefix || '').toLowerCase();
+  if (!/^[a-z0-9_]{1,16}$/.test(p)) return [];
+  const ref = (k) => ({ referenceValue: `${DB()}/usernames/${k}` });
+  const rows = await api(`${DB()}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: {
+    from: [{ collectionId: 'usernames' }],
+    where: { compositeFilter: { op: 'AND', filters: [
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: ref(p) } },
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: ref(p + '\uf8ff') } },
+    ] } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: 8,
+  } }) });
+  const uids = (Array.isArray(rows) ? rows : []).map((r) => field(r.document, 'uid')).filter((u) => /^[A-Za-z0-9]{1,128}$/.test(u) && u !== acct?.uid);
+  const profs = await Promise.all(uids.map((u) => getDoc(path('profiles', u)).then((d) => cleanProfile(u, d)).catch(() => null)));
+  return profs.filter(Boolean);
+}
+
 async function query(fieldPath, value) {
   const rows = await api(`${DB()}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'friends' }], where: { fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: str(value) } }, limit: 500 } }) });
   return (Array.isArray(rows) ? rows : []).map((r) => r.document).filter(Boolean);
@@ -305,10 +326,12 @@ export async function lastSeen(uids) {
 // ---------- Game invites between friends ----------
 // The host writes the room link + a random room key in invites/<pair>; only the two friends can read it.
 const INVITE_TTL = 15 * 60e3;
-export async function sendInvite(friend, link, key) {
+export const GAME_RE = /^[A-Za-z0-9 ·]{0,60}$/;
+export async function sendInvite(friend, link, key, game = '') {
+  if (!GAME_RE.test(game)) game = '';
   const [a, b] = [acct.uid, friend.uid].sort();
   await commit([{
-    update: { name: path('invites', a + '_' + b), fields: { from: str(acct.uid), to: str(friend.uid), fromName: str(acct.username), link: str(link), key: str(key) } },
+    update: { name: path('invites', a + '_' + b), fields: { from: str(acct.uid), to: str(friend.uid), fromName: str(acct.username), link: str(link), key: str(key), game: str(game) } },
     updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
   }]);
 }
@@ -316,13 +339,18 @@ export async function sendInvite(friend, link, key) {
 export async function listInvites() {
   const rows = await api(`${DB()}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'invites' }], where: { fieldFilter: { field: { fieldPath: 'to' }, op: 'EQUAL', value: str(acct.uid) } }, limit: 50 } }) });
   return (Array.isArray(rows) ? rows : []).map((r) => r.document).filter(Boolean).map((d) => ({
-    id: d.name.split('/').pop(), from: field(d, 'from'), username: field(d, 'fromName'), link: field(d, 'link'), key: field(d, 'key'),
+    id: d.name.split('/').pop(), from: field(d, 'from'), username: field(d, 'fromName'), link: field(d, 'link'), key: field(d, 'key'), game: GAME_RE.test(field(d, 'game')) ? field(d, 'game') : '',
     at: Date.parse(d.fields?.at?.timestampValue || '') || 0,
   })).filter((i) => USERNAME_RE.test(i.username) && /^[A-Za-z0-9]{22}$/.test(i.link) && /^[0-9a-f]{64}$/.test(i.key) && Date.now() - i.at < INVITE_TTL && pairOk(i.id));
 }
 export async function deleteInvite(id) {
   if (!pairOk(id)) return;
   await api(path('invites', id), { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e; });
+}
+// Host side, while waiting: is my invite still there? (gone = declined, or accepted and cleaned up by me)
+export async function inviteExists(id) {
+  if (!pairOk(id)) return false;
+  return !!(await getDoc(path('invites', id)));
 }
 export const inviteId = (uid) => [acct.uid, uid].sort().join('_');
 

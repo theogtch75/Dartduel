@@ -36,18 +36,19 @@ export async function startComputer({ slot, onVideo, onData, onConn }) {
     else if (m.k === 'ack') up(true);
     else if (m.k === 'bye') up(false);
     else if (m.k === 'data' && connected) onData(m.msg);
+    else if (m.k === 'phone') onVideo('oppBoard', fakeFeed(other + ' · board', true));
   };
   addEventListener('pagehide', () => bc.postMessage({ from: slot, k: 'bye' }));
   setTimeout(() => {
     onVideo('myFace', fakeFeed(me + ' · webcam', false));
-    onVideo('myBoard', fakeFeed(me + ' · board', true));
     onVideo('oppFace', fakeFeed(other + ' · webcam', false));
-    onVideo('oppBoard', fakeFeed(other + ' · board', true));
     bc.postMessage({ from: slot, k: 'hi' });
   }, 50);
   return {
     send: (msg) => { if (connected) bc.postMessage({ from: slot, k: 'data', msg }); },
     get connected() { return connected; },
     kick: () => {},
+    // Staging: pretend this player's phone just scanned the QR.
+    simPhone: () => { onVideo('myBoard', fakeFeed(me + ' · board', true)); bc.postMessage({ from: slot, k: 'phone' }); },
   };
 }
