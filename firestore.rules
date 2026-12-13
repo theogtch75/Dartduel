@@ -9,10 +9,9 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true;
     }
-    // …and (closed sign-up) an email from this list. Put the real addresses here, in lower case.
+    // Open sign-up: any Google account. To close it, add: && request.auth.token.email in ['a@gmail.com', 'b@gmail.com']
     function allowed() {
-      return signedIn()
-        && request.auth.token.email in ['ton.adresse@gmail.com', 'adresse.du.pote@gmail.com'];
+      return signedIn();
     }
     function me() { return request.auth.uid; }
     function doc(coll, id) { return /databases/$(database)/documents/$(coll)/$(id); }
@@ -73,6 +72,23 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status == 'accepted';
       allow delete: if allowed() && (me() == resource.data.a || me() == resource.data.b);
+    }
+
+    // Game invite between two friends (same id as their friendship). It carries the room link and key,
+    // so only those two can read it. Only an accepted friend can send one; either one can delete it.
+    match /invites/{pair} {
+      allow read: if allowed() && (me() == resource.data.from || me() == resource.data.to);
+      allow create, update: if allowed()
+        && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'link', 'key', 'at'])
+        && request.resource.data.from == me()
+        && request.resource.data.to != me()
+        && (pair == me() + '_' + request.resource.data.to || pair == request.resource.data.to + '_' + me())
+        && get(doc('friends', pair)).data.status == 'accepted'
+        && request.resource.data.fromName == get(doc('profiles', me())).data.username
+        && request.resource.data.link.matches('^[A-Za-z0-9]{22}$')
+        && request.resource.data.key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.at == request.time;
+      allow delete: if allowed() && (me() == resource.data.from || me() == resource.data.to);
     }
   }
 }

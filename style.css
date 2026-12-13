@@ -429,6 +429,10 @@ input { border-radius: var(--r); background: #0c0c0d; border-color: #34363a; }
 .f-list .nm { font: 600 17px var(--sans); }
 .f-list .acts { display: flex; gap: 8px; }
 .okmsg { color: var(--muted); }
+.m-friends { max-width: 420px; }
+.m-friends .note { margin: 0 0 12px; }
+.m-invite { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 420px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--line-2); border-radius: var(--r); background: rgba(0,0,0,.35); }
+.m-invite span { flex: 1; min-width: 160px; }
 @media (max-width: 560px) { .m-second { grid-template-columns: 1fr; } .m-top { flex-wrap: wrap; } }
 
 /* Fin de match */

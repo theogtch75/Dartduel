@@ -67,6 +67,8 @@ const FR = {
   'Remove': 'Retirer', 'Cancel': 'Annuler', 'No friends yet.': 'Pas encore d’amis.', 'Remove {n} from your friends?': 'Retirer {n} de tes amis ?',
   'Request sent to {n}.': 'Demande envoyée à {n}.', 'No player with this username.': 'Aucun joueur avec ce pseudo.', 'That’s you.': 'C’est toi.',
   'Already friends or request pending.': 'Déjà amis ou demande en attente.', '{n} friends': '{n} amis', '1 friend': '1 ami',
+  'Invite': 'Inviter', 'Add a friend to play online.': 'Ajoute un ami pour jouer en ligne.', 'Could not send the invite. Try again.': 'Invitation non envoyée. Réessaie.',
+  '{n} invites you to play': '{n} t’invite à jouer', 'Waiting for {n}': 'En attente de {n}',
   'Account': 'Compte', 'Sign out': 'Se déconnecter', 'Sign-in failed. Try again.': 'La connexion a échoué. Réessaie.',
   'Synced with your Google account.': 'Synchronisé avec ton compte Google.',
   'Delete all stats, on every device signed in to this account?': 'Effacer toutes les stats, sur tous les appareils connectés à ce compte ?',

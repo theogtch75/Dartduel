@@ -250,6 +250,9 @@ async function onlineGame(room, link, slot) {
   if (isHost) { try { const saved = JSON.parse(sessionStorage.getItem('dd.host.' + room) || 'null'); if (saved) { state.cfg = cleanConfig(saved.cfg); state.events = cleanEvents(saved.events); state.names = [cleanName(saved.names?.[0]), cleanName(saved.names?.[1])]; } } catch {} }
   // Le QR du téléphone contient directement la clé (il n'est affiché que sur ton propre écran).
   const camUrl = `${baseUrl}#k=${room}&s=${slot}&cam=1`;
+  // Game started from a friend invite: the opponent is already known and verified by the account.
+  const vs = sessionStorage.getItem('dd.vs.' + link) || '';
+  if (vs && isHost) state.names[1] = vs;
   const joinUrl = `${baseUrl}#join=${link}`;
   $app.innerHTML = '';
   const el = h(`<div class="online">
@@ -263,7 +266,7 @@ async function onlineGame(room, link, slot) {
       <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button></span></header>
       <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>${t('Phone and invite')}</span></summary>
         <div class="qrrow"><div class="qr"><img alt="${t('Phone QR code')}" src="${qrImg(camUrl)}"></div><div><ol class="steps"><li>${t('Scan this QR with the iPhone camera')}</li><li>${t('Stand the iPhone next to your board')}</li><li>${t('Put headphones on (no echo)')}</li></ol><p class="warnq">${icon.lock}${t('Keep this QR private: it opens the room.')}</p></div></div>
-        ${isHost ? `<div class="invite"><b>${t('Opponent')}</b><p>${t('Send this link. Give the password another way.')}</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">${t('Copy')}</button></div></div>` : ''}
+        ${isHost && !vs ? `<div class="invite"><b>${t('Opponent')}</b><p>${t('Send this link. Give the password another way.')}</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">${t('Copy')}</button></div></div>` : ''}
       </details>
       <div id="approve"></div>
       ${isHost ? `<details class="card fold" id="matchsetup" ${state.cfg ? '' : 'open'}><summary><span>${t('New match')}</span></summary>${setupForm({ p1: state.names[0], p2: t('Opponent') })}<button class="primary block" id="go">${t('Start match')}</button></details>` : ''}
@@ -272,7 +275,11 @@ async function onlineGame(room, link, slot) {
   </div>`);
   $app.append(el);
   wireSegs(el);
-  el.querySelector('#back').onclick = () => { location.href = baseUrl; };
+  el.querySelector('#back').onclick = async () => {
+    const inv = sessionStorage.getItem('dd.inv.' + link);
+    if (inv) await cloud.deleteInvite(inv).catch(() => {});
+    location.href = baseUrl;
+  };
   el.querySelector('#copy')?.addEventListener('click', (e) => { navigator.clipboard?.writeText(joinUrl); e.target.textContent = t('Copied'); });
 
   const connEl = el.querySelector('#conn');
@@ -372,7 +379,7 @@ async function onlineGame(room, link, slot) {
       onStatus: (s) => setConn('warn', s),
       onConn: (ok) => {
         if (ok) setConn('ok', isHost ? t('Opponent connected') : t('Connected · waiting for the host'));
-        else setConn('wait', t('Waiting for opponent'));
+        else setConn('wait', vs ? t('Waiting for {n}', { n: vs }) : t('Waiting for opponent'));
         if (ok && !isHost) net?.send({ type: 'hello', name: myName });
         if (ok && isHost) broadcast();
         gv.render();
@@ -380,7 +387,7 @@ async function onlineGame(room, link, slot) {
       onData: (msg) => {
         if (isHost) {
           if (msg?.type === 'hello') {
-            const nm = cleanName(msg.name, t('Player 2'));
+            const nm = vs || cleanName(msg.name, t('Player 2'));
             if (approval === 'pending') { askApproval(nm); return; }
             if (approval !== 'yes') { net?.kick(); return; }
             state.names[1] = nm; if (state.cfg) state.cfg.names[1] = nm; gv.render(); broadcast();
@@ -478,6 +485,64 @@ function statsLine() {
   const x = a.x01;
   return `<span class="mono">${t(a.matches > 1 ? '{n} matches' : '1 match', { n: a.matches })}${x.darts ? ` · ${t('avg')} ${fmt(x.points / x.darts * 3, 1)}` : ''}</span>`;
 }
+// Online with an account: play against a friend. The host sends a private invite (room link + random key)
+// that only that friend can read; no password, no link to copy, and the friend is let in automatically.
+function startFriendGame(friend) {
+  const link = newRoomSecret();
+  const key = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return cloud.sendInvite(friend, link, key).then(() => {
+    sessionStorage.setItem('dd.key.' + link, key);
+    sessionStorage.setItem('dd.ok.' + key, 'yes');
+    sessionStorage.setItem('dd.vs.' + link, friend.username);
+    sessionStorage.setItem('dd.inv.' + link, cloud.inviteId(friend.uid));
+    history.replaceState(null, '', `${baseUrl}#r=${link}&s=A`);
+    onlineGame(key, link, 'A');
+  });
+}
+function joinFriendGame(inv) {
+  cloud.deleteInvite(inv.id).catch(() => {});
+  sessionStorage.setItem('dd.key.' + inv.link, inv.key);
+  history.replaceState(null, '', `${baseUrl}#r=${inv.link}&s=B`);
+  onlineGame(inv.key, inv.link, 'B');
+}
+function playWithFriends(el, perr) {
+  const box = el.querySelector('#playlist'), invBox = el.querySelector('#invites');
+  box.innerHTML = `<div class="note">${t('Loading…')}</div>`;
+  cloud.listFriends().then((l) => {
+    const fr = l.filter((f) => f.status === 'friend');
+    box.innerHTML = fr.length
+      ? `<ul class="f-list">${fr.map((f) => `<li><span class="nm">${esc(f.username)}</span><span class="acts"><button class="primary" data-uid="${esc(f.uid)}" data-n="${esc(f.username)}">${t('Invite')}</button></span></li>`).join('')}</ul>`
+      : `<p class="note">${t('Add a friend to play online.')}</p><div class="m-actions"><button class="ghost" id="tofriends">${t('Friends')}</button></div>`;
+    box.querySelector('#tofriends')?.addEventListener('click', () => friendsPage());
+  }).catch(() => { box.innerHTML = `<p class="note">${t('Could not reach the server. Try again.')}</p>`; });
+  box.onclick = async (e) => {
+    const b = e.target.closest('button[data-uid]'); if (!b) return;
+    b.disabled = true; perr.textContent = '';
+    try { await startFriendGame({ uid: b.dataset.uid, username: b.dataset.n }); }
+    catch { b.disabled = false; perr.textContent = t('Could not send the invite. Try again.'); }
+  };
+  // Incoming invites: checked now, then every 8 s while the menu is on screen.
+  let shown = '';
+  const check = async () => {
+    if (!invBox.isConnected) return; // menu left: stop checking
+    let list = [];
+    try { list = await cloud.listInvites(); } catch { /* réseau : on réessaie plus tard */ }
+    const sig = list.map((i) => i.id + i.link).join();
+    if (sig !== shown) {
+      shown = sig;
+      invBox.innerHTML = list.map((i) => `<div class="m-invite" data-id="${esc(i.id)}"><span>${t('{n} invites you to play', { n: `<b>${esc(i.username)}</b>` })}</span><button class="primary" data-a="join">${t('Join')}</button><button class="ghost" data-a="no">${t('Decline')}</button></div>`).join('');
+      invBox.onclick = (e) => {
+        const b = e.target.closest('button[data-a]'); if (!b) return;
+        const inv = list.find((i) => i.id === b.closest('[data-id]').dataset.id); if (!inv) return;
+        if (b.dataset.a === 'join') joinFriendGame(inv);
+        else { cloud.deleteInvite(inv.id).catch(() => {}); b.closest('.m-invite').remove(); }
+      };
+      if (list.length) requestAnimationFrame(() => el.querySelector('#menu')?.scrollIntoView({ behavior: 'smooth' }));
+    }
+    setTimeout(check, document.hidden ? 20000 : 8000);
+  };
+  setTimeout(check, 0); // after the menu is on the page
+}
 function home() {
   currentDartSink = null;
   const pendingJoin = validSecret(params.get('join')) ? params.get('join') : '';
@@ -501,9 +566,10 @@ function home() {
     <div class="m-modes">
     <section class="m-mode m-online">
       <h2 class="m-h1">${t('Online')}</h2>
+      ${me ? `<div id="invites"></div><div id="playlist" class="m-friends"></div>` : `
       <label class="field"><span class="lbl">${t('Password')}</span><input id="pwd" type="password" placeholder="${t('8+ characters')}" autocomplete="off"></label>
       <div class="m-actions"><button class="primary m-go" id="host">${t('Create game')}</button><button class="ghost" id="showjoin">${t('Join')}</button></div>
-      <div class="joinrow" ${pendingJoin ? '' : 'hidden'}><input id="code" placeholder="${t('Paste the invite link')}" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}"><button class="primary" id="join">${t('Join')}</button></div>
+      <div class="joinrow" ${pendingJoin ? '' : 'hidden'}><input id="code" placeholder="${t('Paste the invite link')}" value="${pendingJoin ? esc(baseUrl + '#join=' + pendingJoin) : ''}"><button class="primary" id="join">${t('Join')}</button></div>`}
       <div class="err" id="perr"></div>
     </section>
     <section class="m-mode m-local">
@@ -522,6 +588,7 @@ function home() {
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
   const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = t('Password: 8 characters minimum.'); el.querySelector('#pwd').focus(); return null; } return p; };
+  if (!me) {
   el.querySelector('#host').onclick = () => { saveName(); const p = getPwd(); if (!p) return; perr.textContent = ''; enterRoom(newRoomSecret(), p, 'A'); };
   el.querySelector('#showjoin').onclick = () => { const r = el.querySelector('.joinrow'); if (!r.hidden && pendingJoin) { el.querySelector('#join').click(); return; } r.hidden = false; el.querySelector('#code').focus(); };
   el.querySelector('#join').onclick = () => {
@@ -533,6 +600,7 @@ function home() {
     perr.textContent = '';
     enterRoom(r, p, 'B');
   };
+  } else playWithFriends(el, perr);
   el.querySelector('#local').onclick = () => { saveName(); localGame(); };
   el.querySelector('#resume')?.addEventListener('click', () => { try { playLocal(JSON.parse(localStorage.getItem('dd.local'))); } catch { localGame(); } });
   el.querySelector('#stats').onclick = () => statsPage();
