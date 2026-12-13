@@ -297,3 +297,31 @@ export async function deleteInvite(id) {
   await api(path('invites', id), { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e; });
 }
 export const inviteId = (uid) => [acct.uid, uid].sort().join('_');
+
+// ---------- Online screen layout (set by the admin, read by everyone) ----------
+// config/online = { side: 'left'|'right', score: px width of the score column, thumbs: px height of the small
+// feeds row, board: % of the top row given to the opponent's board (the rest goes to their webcam) }.
+export const LAYOUT_DEFAULT = { side: 'right', score: 460, thumbs: 110, board: 50 };
+const clampInt = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+export function cleanLayout(o) {
+  const d = LAYOUT_DEFAULT;
+  return { side: o?.side === 'left' ? 'left' : 'right', score: clampInt(o?.score, 360, 760, d.score), thumbs: clampInt(o?.thumbs, 0, 220, d.thumbs), board: clampInt(o?.board, 30, 80, d.board) };
+}
+const intField = (d, k) => d?.fields?.[k]?.integerValue;
+export async function loadLayout() {
+  if (!acct) return { ...LAYOUT_DEFAULT };
+  const d = await getDoc(path('config', 'online')).catch(() => null);
+  return d ? cleanLayout({ side: field(d, 'side'), score: intField(d, 'score'), thumbs: intField(d, 'thumbs'), board: intField(d, 'board') }) : { ...LAYOUT_DEFAULT };
+}
+export async function saveLayout(l) {
+  if (!acct) throw new Error('signed-out');
+  const c = cleanLayout(l);
+  const int = (v) => ({ integerValue: String(v) });
+  await api(path('config', 'online'), { method: 'PATCH', body: JSON.stringify({ fields: { side: str(c.side), score: int(c.score), thumbs: int(c.thumbs), board: int(c.board) } }) });
+  return c;
+}
+// Admin = a document admins/{uid} that only exists if it was created by hand in the Firebase console.
+export async function isAdmin() {
+  if (!acct) return false;
+  return !!(await getDoc(path('admins', acct.uid)).catch(() => null));
+}

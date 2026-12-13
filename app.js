@@ -6,6 +6,8 @@ import * as cloud from './cloud.js';
 import { COUNTRIES, flag, countryName, guessCountry } from './countries.js';
 
 const $app = document.getElementById('app');
+// Test copy of the site (staging branch, served under /staging/): always show a badge.
+if (/\/staging\/?$/.test(location.pathname.replace(/[^/]*$/, ''))) document.body.insertAdjacentHTML('beforeend', '<div class="staging-badge">Staging</div>');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
 (() => { const bg = document.createElement('div'); bg.className = 'bg'; document.body.prepend(bg); })();
 // Loading screen (in index.html): hidden once the 3D intro has drawn, or right away on any other page.
@@ -277,6 +279,7 @@ async function onlineGame(room, link, slot) {
   </div>`);
   $app.append(el);
   wireSegs(el);
+  cloud.loadLayout().then((l) => { if (el.isConnected) applyLayout(el, l); }).catch(() => {});
   el.querySelector('#back').onclick = async () => {
     const inv = sessionStorage.getItem('dd.inv.' + link);
     if (inv) await cloud.deleteInvite(inv).catch(() => {});
@@ -612,10 +615,85 @@ function home() {
   el.querySelector('#signout')?.addEventListener('click', () => { cloud.signOut(); route(); });
   el.querySelector('#friends')?.addEventListener('click', () => friendsPage());
   if (me) friendsCount().then((n) => { const b = el.querySelector('#friends'); if (b?.isConnected && n) b.innerHTML = n; }).catch(() => {});
+  if (me) cloud.isAdmin().then((ok) => {
+    const sec = el.querySelector('.m-second');
+    if (!ok || !sec?.isConnected) return;
+    sec.insertAdjacentHTML('beforeend', `<section><h2 class="m-h2">${t('Admin')}</h2><button class="ghost" id="admin">${t('Online screen')}</button></section>`);
+    sec.querySelector('#admin').onclick = () => adminPage();
+  }).catch(() => {});
   if (homeNote) { el.querySelector('#menu').insertAdjacentHTML('afterbegin', `<p class="m-note">${esc(homeNote)}</p>`); homeNote = ''; }
   syncStats(() => { const b = el.querySelector('#stats'); if (b?.isConnected) b.innerHTML = statsLine(); });
   $app.append(el);
   if (pendingJoin) el.querySelector('#menu').scrollIntoView();
+}
+
+// ---------- Admin: online screen layout ----------
+// Applies the shared layout to an online screen (.online element). Values are already clamped by cloud.cleanLayout.
+function applyLayout(el, l) {
+  const stage = el.querySelector('.stage'), side = el.querySelector('.side');
+  if (!stage || !side || matchMedia('(max-width: 980px)').matches) return;
+  const left = l.side === 'left';
+  el.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
+  side.style.order = left ? '-1' : '';
+  stage.style.gridTemplateColumns = `${l.board}fr ${l.board}fr ${100 - l.board}fr ${100 - l.board}fr`;
+  stage.style.gridTemplateRows = l.thumbs ? `minmax(0, 1fr) ${l.thumbs}px` : 'minmax(0, 1fr) 0px';
+}
+
+async function adminPage() {
+  setBg('calm');
+  $app.innerHTML = '';
+  if (!(await cloud.isAdmin().catch(() => false))) { home(); return; }
+  let l = await cloud.loadLayout();
+  const el = h(`<div class="page admin">
+    <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Online screen')}</h2><span></span></header>
+    <div class="ad-grid">
+      <section class="card ad-form">
+        <label class="field"><span>${t('Scores side')}</span><select id="side"><option value="left">${t('Left')}</option><option value="right">${t('Right')}</option></select></label>
+        <label class="field"><span>${t('Score column width')} <b id="v-score"></b></span><input type="range" id="score" min="360" max="760" step="10"></label>
+        <label class="field"><span>${t('Opponent board share')} <b id="v-board"></b></span><input type="range" id="board" min="30" max="80" step="5"></label>
+        <label class="field"><span>${t('Small feeds height')} <b id="v-thumbs"></b></span><input type="range" id="thumbs" min="0" max="220" step="10"></label>
+        <div class="row-actions"><button class="primary" id="save">${t('Save for everyone')}</button><button class="ghost" id="reset">${t('Reset')}</button></div>
+        <p class="ad-msg" id="msg"></p>
+      </section>
+      <div class="ad-prev"><div class="online">
+        <section class="stage">
+          <div class="vbox board focus"><span class="vl">${t('Opponent’s board')}</span></div>
+          <div class="vbox board"><span class="vl">${t('My board')}</span></div>
+          <div class="vbox face opp"><span class="vl">${t('Opponent')}</span></div>
+          <div class="vbox face"><span class="vl">${t('Me')}</span></div>
+        </section>
+        <aside class="side"><div class="ad-score">${t('Scores')}</div><div class="ad-keys">${t('Keypad')}</div></aside>
+      </div></div>
+    </div>
+  </div>`);
+  const $ = (q) => el.querySelector(q);
+  const prev = $('.ad-prev .online');
+  const show = () => {
+    $('#side').value = l.side; $('#score').value = l.score; $('#board').value = l.board; $('#thumbs').value = l.thumbs;
+    $('#v-score').textContent = l.score + ' px'; $('#v-board').textContent = l.board + ' %'; $('#v-thumbs').textContent = l.thumbs + ' px';
+    // The preview is drawn at a fixed 1440 px wide screen, scaled down to fit.
+    const w = $('.ad-prev').clientWidth || 720;
+    prev.style.transform = `scale(${w / 1440})`;
+    $('.ad-prev').style.height = `${Math.round(900 * w / 1440)}px`;
+    const left = l.side === 'left';
+    prev.style.gridTemplateColumns = left ? `${l.score}px minmax(0, 1fr)` : `minmax(0, 1fr) ${l.score}px`;
+    prev.querySelector('.side').style.order = left ? '-1' : '';
+    const st = prev.querySelector('.stage');
+    st.style.gridTemplateColumns = `${l.board}fr ${l.board}fr ${100 - l.board}fr ${100 - l.board}fr`;
+    st.style.gridTemplateRows = `minmax(0, 1fr) ${l.thumbs}px`;
+  };
+  const read = () => { l = cloud.cleanLayout({ side: $('#side').value, score: $('#score').value, board: $('#board').value, thumbs: $('#thumbs').value }); show(); $('#msg').textContent = ''; };
+  el.querySelectorAll('select, input').forEach((i) => i.addEventListener('input', read));
+  $('#reset').onclick = () => { l = { ...cloud.LAYOUT_DEFAULT }; show(); };
+  $('#save').onclick = async () => {
+    $('#msg').textContent = t('Saving…');
+    try { l = await cloud.saveLayout(l); $('#msg').textContent = t('Saved. New online games use this layout.'); }
+    catch { $('#msg').textContent = t('Could not save. Check that your account is an admin.'); }
+  };
+  $('#back').onclick = home;
+  $app.append(el);
+  new ResizeObserver(show).observe($('.ad-prev'));
+  show();
 }
 
 async function enterRoom(link, password, slot) {

@@ -1,7 +1,9 @@
 // DartDuel service worker: keeps the app shell available offline (local games).
 // Network first so updates show up straight away; cache only as a fallback.
 // Only same-origin GET requests are handled: signaling (PeerJS) and media never touch the cache.
-const CACHE = 'dartduel-v23';
+// Staging (/staging/) shares the origin, so it keeps its own cache name.
+const STAGING = self.registration.scope.endsWith('/staging/');
+const CACHE = 'dartduel-v24' + (STAGING ? '-staging' : '');
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'countries.js', 'game.js', 'ui.js', 'net.js', 'i18n.js', 'cloud.js', 'cloud-config.js',
   'vendor/peerjs.min.js', 'vendor/qrcode.js', 'manifest.webmanifest',
@@ -17,7 +19,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k.endsWith('-staging') === STAGING).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -26,6 +28,9 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // The staging copy lives under /staging/ with its own service worker: leave it alone.
+  const scope = new URL(self.registration.scope).pathname;
+  if (!STAGING && url.pathname.startsWith(scope + 'staging/')) return;
   e.respondWith((async () => {
     try {
       const res = await fetch(req, { cache: 'no-cache' });
