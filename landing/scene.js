@@ -102,7 +102,7 @@ function buildDart(lite, aniso) {
   const s = new THREE.Shape();
   s.moveTo(0.012, 1.02); s.lineTo(0.15, 1.2); s.quadraticCurveTo(0.165, 1.26, 0.16, 1.36); s.lineTo(0.15, 1.395); s.lineTo(0.012, 1.40); s.closePath();
   const fGeo = new THREE.ShapeGeometry(s, 8);
-  const fMat = new THREE.MeshPhysicalMaterial({ color: 0x6e1410, roughness: 0.55, clearcoat: 0.5, clearcoatRoughness: 0.4, side: THREE.DoubleSide });
+  const fMat = new THREE.MeshPhysicalMaterial({ color: 0x4c1d95, roughness: 0.55, clearcoat: 0.5, clearcoatRoughness: 0.4, side: THREE.DoubleSide });
   for (let i = 0; i < 4; i++) {
     const f = new THREE.Mesh(fGeo, fMat);
     f.rotation.y = i * Math.PI / 2;

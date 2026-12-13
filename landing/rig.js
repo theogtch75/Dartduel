@@ -12,7 +12,7 @@ function wordmark(lite) {
   x.textBaseline = 'middle';
   const w1 = x.measureText('Dart').width, w2 = x.measureText('Duel').width, x0 = (1024 - w1 - w2) / 2;
   x.fillStyle = '#f2f2f2'; x.fillText('Dart', x0, 100);
-  x.fillStyle = '#d42a22'; x.fillText('Duel', x0 + w1, 100);
+  x.fillStyle = '#8b5cf6'; x.fillText('Duel', x0 + w1, 100);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = lite ? 2 : 8;
   return t;
 }
@@ -28,7 +28,7 @@ function backMark(lite) {
   const steel = x.createLinearGradient(0, 40, 0, H - 40);
   [[0, '#f4f5f6'], [0.45, '#a9adb2'], [0.55, '#7d8187'], [1, '#d9dcdf']].forEach(([o, col]) => steel.addColorStop(o, col));
   const red = x.createLinearGradient(0, 40, 0, H - 40);
-  [[0, '#ff4a3a'], [0.5, '#c0161a'], [1, '#7a0b0d']].forEach(([o, col]) => red.addColorStop(o, col));
+  [[0, '#c4b5fd'], [0.5, '#7c3aed'], [1, '#3b0f8c']].forEach(([o, col]) => red.addColorStop(o, col));
   x.fillStyle = steel; x.fillText('Dart', x0, H / 2 + 10);
   x.fillStyle = red; x.fillText('Duel', x0 + w1, H / 2 + 10);
   // Fine horizontal brushing over the letters only.
@@ -68,7 +68,7 @@ export function buildRig(lite) {
     .map(([r, z]) => new THREE.Vector2(r, z));
   const sGeo = new THREE.LatheGeometry(prof, lite ? 96 : 192);
   sGeo.rotateX(Math.PI / 2);
-  const rubber = new THREE.MeshPhysicalMaterial({ color: 0x0c0c0d, roughness: 0.7, clearcoat: 0.1, clearcoatRoughness: 0.8, side: THREE.DoubleSide });
+  const rubber = new THREE.MeshPhysicalMaterial({ color: 0x0b0a0d, roughness: 0.55, clearcoat: 0.55, clearcoatRoughness: 0.35, sheen: 0.3, sheenColor: new THREE.Color(0x2a1a4a), side: THREE.DoubleSide });
   const surround = new THREE.Mesh(sGeo, rubber);
   surround.castShadow = surround.receiveShadow = !lite;
   g.add(surround);
@@ -107,8 +107,8 @@ export function buildRig(lite) {
   g.add(bm);
   disposeList.push(bmTex);
 
-  // Red pinstripes, broken at the top (light arms), bottom (mark) and sides.
-  const red = new THREE.MeshPhysicalMaterial({ color: 0xd0221d, emissive: 0x5a0606, roughness: 0.45, clearcoat: 0.4 });
+  // Violet pinstripes, broken at the top (light arms), bottom (mark) and sides.
+  const red = new THREE.MeshPhysicalMaterial({ color: 0x7c3aed, emissive: 0x3b1080, emissiveIntensity: 1.4, roughness: 0.35, clearcoat: 0.6 });
   const arcs = [[0.25, 1.2], [1.95, 1.2], [3.39, 1.0], [5.03, 1.01]];
   for (const [r0, r1] of [[2.94, 2.985], [3.05, 3.075]]) for (const [a, len] of arcs) {
     const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, lite ? 24 : 64, 1, a, len), red);
@@ -132,8 +132,19 @@ export function buildRig(lite) {
   // Lit front edge so the ring reads as switched on from any angle.
   const edge = new THREE.Mesh(new THREE.TorusGeometry(R - 0.02, 0.018, 6, lite ? 48 : 128, ARC), leds.material);
   edge.rotation.z = -Math.PI / 2; edge.position.z = 0.12;
+  // Glow around the LEDs: additive halo bands (no post-processing, keeps the canvas transparent).
+  const halo = (w, k) => {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+    const x = c.getContext('2d'); const gr = x.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(235,228,255,${k})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 4, 128);
+    const tex = new THREE.CanvasTexture(c); disposeList.push(tex);
+    const geo = new THREE.CylinderGeometry(R - 0.03, R - 0.03, w, lite ? 48 : 128, 1, true, 0, ARC); geo.rotateX(Math.PI / 2);
+    return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  };
+  const glowA = halo(0.5, 0.55), glowB = halo(1.3, 0.18);
   const ring = new THREE.Group();
-  ring.add(bandMesh, leds, edge);
+  ring.add(bandMesh, leds, edge, glowA, glowB);
   // After the tilt, theta 0 sits at the bottom (-90°): turn the arc so it spans 10°..170°, over the top.
   ring.rotation.z = START + Math.PI / 2;
   ring.position.z = Z;
@@ -170,6 +181,6 @@ export function buildRig(lite) {
     g.add(L, L.target);
     lights.push(L);
   }
-  const setPower = (k) => { lights.forEach((L) => { L.intensity = 30 * k; }); leds.material.color.setScalar(Math.max(0.15, k)); };
+  const setPower = (k) => { lights.forEach((L) => { L.intensity = 30 * k; }); leds.material.color.setScalar(Math.max(0.15, k)); glowA.material.opacity = glowB.material.opacity = Math.min(1, k); };
   return { group: g, lights, setPower, dispose: () => { wm.dispose(); disposeList.forEach((d) => d.dispose?.()); } };
 }
