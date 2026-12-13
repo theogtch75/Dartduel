@@ -213,7 +213,8 @@ function playLocal(state) {
   state.cfg = cleanConfig(state.cfg); state.events = cleanEvents(state.events);
   $app.innerHTML = '';
   // Same layout as the online screen: match stats on the left, score and input in the side column.
-  const page = h(`<div class="online localg"><section class="lstats"></section><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><span></span></header></aside></div>`);
+  // Score and keypad on the left, match stats on the right, full width on a computer.
+  const page = h(`<div class="online localg"><aside class="side"><header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><span class="brand-s">DartDuel</span><button class="ghost" id="end">${t('End match')}</button></header></aside><section class="lstats"></section></div>`);
   const persist = () => localStorage.setItem('dd.local', JSON.stringify(state));
   const push = (ev) => { state.events.push(ev); persist(); gv.render(); };
   const gv = gameView({
@@ -228,6 +229,7 @@ function playLocal(state) {
   currentDartSink = push;
   page.querySelector('.side').append(gv.el);
   page.querySelector('#back').onclick = home;
+  confirmEnd(page.querySelector('#end'), () => { localStorage.removeItem('dd.local'); home(); });
   // Line the stats up with the score panel on the right (side-by-side layout only).
   const lstats = page.querySelector('.lstats');
   const align = () => {
@@ -238,6 +240,18 @@ function playLocal(state) {
   new ResizeObserver(align).observe(page.querySelector('.side'));
   new MutationObserver(align).observe(gv.el, { childList: true });
   $app.append(page);
+}
+
+// Two-tap confirm (no browser dialog): first tap arms the button for 4 s, second tap ends the match.
+// The match is dropped without being saved to the stats.
+function confirmEnd(btn, onConfirm) {
+  if (!btn) return;
+  const label = btn.textContent; let armed = 0;
+  btn.onclick = () => {
+    if (armed) { clearTimeout(armed); armed = 0; btn.textContent = label; btn.classList.remove('armed'); onConfirm(); return; }
+    btn.textContent = t('Tap again to end'); btn.classList.add('armed');
+    armed = setTimeout(() => { armed = 0; btn.textContent = label; btn.classList.remove('armed'); }, 4000);
+  };
 }
 
 // ---------- Partie en ligne (ordinateur) ----------
@@ -263,7 +277,7 @@ async function onlineGame(room, link, slot) {
       <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
     </section>
     <aside class="side">
-      <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button></span></header>
+      <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Leave')}</button><span class="conn" id="conn"><i></i><span>${t('Connecting…')}</span></span><span class="tb-r"><button class="ghost icon" id="snd" hidden title="${t('Turn sound on')}">${icon.sound}</button><button class="ghost icon" id="mic" title="${t('Mute mic')}">${icon.mic}</button>${isHost ? `<button class="ghost" id="end" hidden>${t('End match')}</button>` : ''}</span></header>
       <details class="card fold" id="setup" ${state.cfg ? '' : 'open'}><summary>${icon.lock}<span>${t('Phone and invite')}</span></summary>
         <div class="qrrow"><div class="qr"><img alt="${t('Phone QR code')}" src="${qrImg(camUrl)}"></div><div><ol class="steps"><li>${t('Scan this QR with the iPhone camera')}</li><li>${t('Stand the iPhone next to your board')}</li><li>${t('Put headphones on (no echo)')}</li></ol><p class="warnq">${icon.lock}${t('Keep this QR private: it opens the room.')}</p></div></div>
         ${isHost && !vs ? `<div class="invite"><b>${t('Opponent')}</b><p>${t('Send this link. Give the password another way.')}</p><div class="copyrow"><input readonly value="${esc(joinUrl)}" id="jl"><button class="ghost" id="copy">${t('Copy')}</button></div></div>` : ''}
@@ -347,12 +361,21 @@ async function onlineGame(room, link, slot) {
     else return;
     gv.render(); broadcast();
   };
+  const endBtn = el.querySelector('#end');
   const startMatch = (cfg) => {
     state.cfg = cfg; state.events = [];
     el.querySelector('#matchsetup').open = false;
     el.querySelector('#setup').open = false;
+    if (endBtn) endBtn.hidden = false;
     gv.render(); broadcast();
   };
+  confirmEnd(endBtn, () => {
+    state.cfg = null; state.events = [];
+    el.querySelector('#matchsetup').open = true;
+    endBtn.hidden = true;
+    gv.render(); broadcast();
+  });
+  if (endBtn && state.cfg) endBtn.hidden = false;
   const gv = gameView({
     getState: () => state,
     onEvent: (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev }),
@@ -551,17 +574,18 @@ function home() {
   const hasLocal = !!localStorage.getItem('dd.local');
   const me = cloud.account()?.username ? cloud.account() : null;
   if (me) store.name = me.username;
-  setBg(true, true);
+  setBg(true, !me);
+  // With an account the 3D intro plays on the sign-in page; the menu opens straight away with the logo on top.
   const el = h(`<div class="homewrap">
-  <a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
+  ${me ? '' : `<a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
   <section class="landing" id="landing">
     <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1></div>
-  </section>
-  <div class="page home" id="menu">
+  </section>`}
+  <div class="page home ${me ? 'm-direct' : ''}" id="menu">
+    ${me ? '<img class="m-logo" src="icons/logo-lockup.png" alt="DartDuel">' : ''}
     <div class="m-top">
       ${me ? `<div class="m-me"><span class="lbl">${t('Player')}</span><b>${me.country ? `<span class="flag">${flag(me.country)}</span>` : ''}${esc(me.username)}</b><button class="ghost" id="signout">${t('Sign out')}</button><input id="name" type="hidden" value="${esc(me.username)}"></div>`
         : `<label class="m-name"><span>${t('Name')}</span><input id="name" value="${esc(store.name)}" placeholder="${t('Name')}" maxlength="20" autocomplete="nickname"></label>`}
-      <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
     </div>
     <div class="m-modes">
     <section class="m-mode m-online">
@@ -582,9 +606,9 @@ function home() {
       ${friendsBox()}
     </div>
   </div></div>`);
-  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').type !== 'hidden' && el.querySelector('#name').focus({ preventScroll: true }); };
+  if (!me) el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').type !== 'hidden' && el.querySelector('#name').focus({ preventScroll: true }); };
   // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
-  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
+  if (!me) mountIntro(el);
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
   const perr = el.querySelector('#perr');
   const getPwd = () => { const p = el.querySelector('#pwd').value; if (p.length < 8) { perr.textContent = t('Password: 8 characters minimum.'); el.querySelector('#pwd').focus(); return null; } return p; };
@@ -607,9 +631,8 @@ function home() {
   el.querySelector('#signout')?.addEventListener('click', () => { cloud.signOut(); route(); });
   el.querySelector('#friends')?.addEventListener('click', () => friendsPage());
   if (me) friendsCount().then((n) => { const b = el.querySelector('#friends'); if (b?.isConnected && n) b.innerHTML = n; }).catch(() => {});
-  if (authMsg) { perr.textContent = authMsg; authMsg = ''; requestAnimationFrame(() => el.querySelector('#menu').scrollIntoView()); }
+  if (homeNote) { el.querySelector('#menu').insertAdjacentHTML('afterbegin', `<p class="m-note">${esc(homeNote)}</p>`); homeNote = ''; }
   syncStats(() => { const b = el.querySelector('#stats'); if (b?.isConnected) b.innerHTML = statsLine(); });
-  el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; saveName(); setLang(b.dataset.l); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); };
   $app.append(el);
   if (pendingJoin) el.querySelector('#menu').scrollIntoView();
 }
@@ -631,7 +654,7 @@ function passwordPage(link, slot) {
 
 // ---------- Compte : connexion Google, pseudo, amis ----------
 // Back from Google: the token leaves the address bar at once, then the session is opened.
-let authMsg = '';
+let authMsg = '', authNote = '', homeNote = '';
 async function finishSignIn(p) {
   try {
     await cloud.completeSignIn(p);
@@ -646,23 +669,56 @@ async function finishSignIn(p) {
   route();
 }
 
+// 3D intro (rotating board, then the logo) above a panel; WebGL or module failure leaves the static title.
+function mountIntro(el) {
+  import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
+}
+
+// Simple pages of the account flow (choose a username): logo on top, form below.
 function authShell(inner) {
   setBg(true);
   $app.innerHTML = '';
   const el = h(`<div class="page narrow auth">
     <img class="auth-logo" src="icons/logo-lockup.png" alt="DartDuel">
     ${inner}
-    <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
   </div>`);
-  el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; setLang(b.dataset.l); route(); };
   $app.append(el);
   return el;
 }
 
+// Entry page: the 3D intro, then Sign up / Sign in, then Google.
+let authMode = sessionStorage.getItem('dd.authmode') === 'signin' ? 'signin' : 'signup';
 function signInPage() {
-  const el = authShell(`<button class="primary block g-in" id="signin">${icon.google}${t('Continue with Google')}</button><div class="err" id="aerr">${esc(authMsg)}</div>`);
+  setBg(true, true);
+  $app.innerHTML = '';
+  const el = h(`<div class="homewrap">
+  <a class="skip" href="#menu" id="skip">${t('Skip to sign in')}</a>
+  <section class="landing" id="landing">
+    <div class="ld-layer ld-l1"><h1 class="ld-title">DartDuel</h1></div>
+  </section>
+  <div class="page home a-menu" id="menu">
+    <div class="a-panel">
+      <div class="a-tabs" role="tablist">
+        <button role="tab" data-m="signup">${t('Sign up')}</button>
+        <button role="tab" data-m="signin">${t('Sign in')}</button>
+      </div>
+      <h2 class="a-h" id="ah"></h2>
+      <button class="primary a-google" id="signin">${icon.google}<span>${t('Continue with Google')}</span></button>
+      <div class="err" id="aerr">${esc(authMsg)}</div>
+    </div>
+  </div></div>`);
   authMsg = '';
-  el.querySelector('#signin').onclick = () => { sessionStorage.setItem('dd.next', location.hash); cloud.signIn(); };
+  const set = (m) => {
+    authMode = m;
+    el.querySelectorAll('.a-tabs button').forEach((b) => { const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    el.querySelector('#ah').textContent = m === 'signup' ? t('Create your account') : t('Welcome back');
+  };
+  set(authMode);
+  el.querySelector('.a-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.m); };
+  el.querySelector('#signin').onclick = () => { sessionStorage.setItem('dd.next', location.hash); sessionStorage.setItem('dd.authmode', authMode); cloud.signIn(); };
+  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); };
+  $app.append(el);
+  mountIntro(el);
 }
 
 function countryOptions(sel) {
@@ -674,7 +730,7 @@ function countryOptions(sel) {
 function profilePage() {
   const a = cloud.account();
   const suggest = cleanName(a?.name || store.name || '', '').normalize('NFD').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-  const el = authShell(`<h2 class="auth-h">${t('Create your player')}</h2>
+  const el = authShell(`${authNote ? `<p class="auth-note">${esc(authNote)}</p>` : ''}<h2 class="auth-h">${t('Create your player')}</h2>
     <label class="field"><span class="lbl">${t('Username')}</span><input id="un" value="${esc(suggest)}" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('3 to 16 letters, digits or _')}"></label>
     <label class="field"><span class="lbl">${t('Country')}</span><select id="cc"><option value="">—</option>${countryOptions(guessCountry())}</select></label>
     <button class="primary block" id="ok">${t('Create account')}</button>
@@ -753,10 +809,13 @@ async function route() {
   if (cloud.cloudEnabled && !(validKey(params.get('k')) && params.get('cam') === '1')) {
     const a = cloud.account();
     if (!a) return signInPage();
+    const mode = sessionStorage.getItem('dd.authmode'); // only set right after a Google sign-in
+    sessionStorage.removeItem('dd.authmode');
     if (!a.username) {
       let p = null;
       try { p = await cloud.loadProfile(); } catch (e) { if (e.message === 'signed-out') return signInPage(); }
-      if (!p) return profilePage();
+      if (!p) { authNote = mode === 'signin' ? t('No account yet for this Google account. Create your player to continue.') : ''; return profilePage(); }
+      if (mode === 'signup') homeNote = t('You already have an account with this Google account. You are signed in.');
     }
     store.name = cloud.account().username;
   }
