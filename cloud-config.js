@@ -3,7 +3,7 @@
 // what protects the data is Firestore's security rules (firestore.rules) and Google sign-in.
 // Leave them empty and the app works exactly as before, with stats on this device only.
 export const CLOUD = {
-  apiKey: '',      // Firebase console > Project settings > General > Web API key
-  projectId: '',   // e.g. dartduel-1234
+  apiKey: 'AIzaSyBWj-mOY0DGFtriezuuVsv5PwPPwUbC5co',    // Firebase console > Project settings > General > Web API key
+  projectId: 'dartduel-ef623',   // e.g. dartduel-1234
   clientId: '',    // Google OAuth "Web client" ID (….apps.googleusercontent.com)
 };
