@@ -273,3 +273,27 @@ export async function removeFriend(id) {
   if (!pairOk(id)) return;
   await api(path('friends', id), { method: 'DELETE' });
 }
+
+// ---------- Game invites between friends ----------
+// The host writes the room link + a random room key in invites/<pair>; only the two friends can read it.
+const INVITE_TTL = 15 * 60e3;
+export async function sendInvite(friend, link, key) {
+  const [a, b] = [acct.uid, friend.uid].sort();
+  await commit([{
+    update: { name: path('invites', a + '_' + b), fields: { from: str(acct.uid), to: str(friend.uid), fromName: str(acct.username), link: str(link), key: str(key) } },
+    updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+  }]);
+}
+// Invites sent to me in the last 15 minutes: { id, from, username, link, key }.
+export async function listInvites() {
+  const rows = await api(`${DB()}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'invites' }], where: { fieldFilter: { field: { fieldPath: 'to' }, op: 'EQUAL', value: str(acct.uid) } }, limit: 50 } }) });
+  return (Array.isArray(rows) ? rows : []).map((r) => r.document).filter(Boolean).map((d) => ({
+    id: d.name.split('/').pop(), from: field(d, 'from'), username: field(d, 'fromName'), link: field(d, 'link'), key: field(d, 'key'),
+    at: Date.parse(d.fields?.at?.timestampValue || '') || 0,
+  })).filter((i) => USERNAME_RE.test(i.username) && /^[A-Za-z0-9]{22}$/.test(i.link) && /^[0-9a-f]{64}$/.test(i.key) && Date.now() - i.at < INVITE_TTL && pairOk(i.id));
+}
+export async function deleteInvite(id) {
+  if (!pairOk(id)) return;
+  await api(path('invites', id), { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e; });
+}
+export const inviteId = (uid) => [acct.uid, uid].sort().join('_');
