@@ -1,13 +1,15 @@
-import { newConfig, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
+import { DEMO } from './env.js';
+import { newConfig, compute, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
 import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
 import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
 import { t, lang, setLang, locale } from './i18n.js';
-import * as cloud from './cloud.js';
+import * as realCloud from './cloud.js';
+import * as demoCloud from './cloud-demo.js';
+const cloud = DEMO ? demoCloud : realCloud;
 import { COUNTRIES, flag, countryName, guessCountry } from './countries.js';
 
 const $app = document.getElementById('app');
-// Test copy of the site (repo Dartduel-staging, its own link): always show a badge.
-if (/^\/dartduel-staging\//i.test(location.pathname)) document.body.insertAdjacentHTML('beforeend', '<div class="staging-badge">Staging</div>');
+// Staging (front-end demo): see demoBar() at the end.
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
 (() => { const bg = document.createElement('div'); bg.className = 'bg'; document.body.prepend(bg); })();
 // Loading screen (in index.html): hidden once the 3D intro has drawn, or right away on any other page.
@@ -887,6 +889,58 @@ async function route() {
   }
   else home();
 }
+
+// ---------- Staging: front-end demo ----------
+// Fake matches for the stats page, played out with the real engine.
+function demoSeed() {
+  if (store.matches.length) return;
+  const opp = ['Vincent', 'MaxTreble', 'Lea_180'];
+  const out = [];
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 9; k++) {
+    const cfg = newConfig({ names: ['Theo_gtch75', opp[k % 3]], legsToWin: 3 });
+    const ev = [];
+    for (let n = 0; n < 400; n++) {
+      const st = compute(cfg, ev);
+      if (st.winner !== null) break;
+      const rem = st.leg.remaining[st.current];
+      const skill = st.current === 0 ? 0.62 : 0.55;
+      if (rem <= 40 && rem % 2 === 0 && rnd() < skill) { ev.push({ t: 'tot', v: rem, d: 2, dd: 1 }); continue; }
+      let v = Math.round(25 + rnd() * 75 * (skill + 0.4)); if (rnd() < 0.06) v = 140; if (rnd() < 0.02) v = 180;
+      if (v > rem - 2) v = Math.max(0, rem - 40);
+      ev.push({ t: 'tot', v, d: 3, dd: rem - v <= 40 ? 1 : 0 });
+    }
+    const st = compute(cfg, ev);
+    if (st.winner === null) continue;
+    out.push({ id: cfg.id, date: Date.now() - (9 - k) * 86400e3, mode: '501', start: 501, online: k % 2 === 0, names: cfg.names, legsWon: st.legsWon, winner: st.winner, stats: cfg.names.map((_, i) => summarize(st, i)) });
+  }
+  store.matches = out;
+}
+function demoGame() {
+  const cfg = newConfig({ names: ['Theo_gtch75', 'Vincent'], legsToWin: 3 });
+  const ev = [60, 100, 45, 140, 81, 26, 100, 60].map((v) => ({ t: 'tot', v, d: 3, dd: 0 }));
+  localStorage.setItem('dd.local', JSON.stringify({ cfg, events: ev }));
+  playLocal({ cfg, events: ev });
+}
+function demoBar() {
+  const screens = [
+    ['Sign in', () => { cloud.signOut(); signInPage(); }],
+    ['Profile', () => { sessionStorage.setItem('dd.demo.in', '1'); profilePage(); }],
+    ['Menu', () => { sessionStorage.setItem('dd.demo.in', '1'); home(); }],
+    ['Game', () => { sessionStorage.setItem('dd.demo.in', '1'); demoGame(); }],
+    ['Stats', () => { sessionStorage.setItem('dd.demo.in', '1'); statsPage(); }],
+    ['Friends', () => { sessionStorage.setItem('dd.demo.in', '1'); friendsPage(); }],
+    ['Admin', () => { sessionStorage.setItem('dd.demo.in', '1'); adminPage(); }],
+  ];
+  const bar = h(`<nav class="demo-bar" aria-label="Staging screens"><b>Staging</b>${screens.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('')}<button data-x title="Hide">×</button></nav>`);
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-x')) { bar.classList.toggle('min'); return; }
+    scrollTo(0, 0); screens[+b.dataset.i][1]();
+  });
+  document.body.append(bar);
+}
+if (DEMO) { demoSeed(); demoBar(); }
 
 if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = `<div class="page narrow"><div class="empty">${t('This site must be opened over HTTPS.')}</div></div>`;
 else if (cloud.isAuthReturn(params)) { history.replaceState(null, '', baseUrl); finishSignIn(params); }
