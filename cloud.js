@@ -24,7 +24,7 @@ const readJSON = (k, store = localStorage) => { try { return JSON.parse(store.ge
 // ---------- Session ----------
 let acct = readJSON(ACCT);
 if (!acct || typeof acct.uid !== 'string' || typeof acct.refreshToken !== 'string') acct = null;
-export const account = () => (acct ? { uid: acct.uid, name: acct.name, email: acct.email } : null);
+export const account = () => (acct ? { uid: acct.uid, name: acct.name, email: acct.email, username: acct.username || '', country: acct.country || '' } : null);
 const saveAcct = () => (acct ? localStorage.setItem(ACCT, JSON.stringify(acct)) : localStorage.removeItem(ACCT));
 
 export function signIn() {
@@ -92,7 +92,7 @@ async function token() {
 async function api(path, opt = {}) {
   const r = await gfetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' } });
   if (r.status === 401) { signOut(); throw new Error('signed-out'); }
-  if (!r.ok) throw new Error('http ' + r.status);
+  if (!r.ok) { const e = new Error('http ' + r.status); e.status = r.status; throw e; }
   return r.json();
 }
 
@@ -168,4 +168,108 @@ export async function deleteAll() {
   const remote = await listAll();
   await commit(remote.map((m) => ({ delete: docName(m.id) })));
   localStorage.removeItem(PENDING);
+}
+
+// ---------- Profile (username + country) and friends ----------
+export const USERNAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+const COUNTRY_RE = /^[A-Z]{2}$/;
+const str = (v) => ({ stringValue: String(v) });
+const field = (d, k) => (typeof d?.fields?.[k]?.stringValue === 'string' ? d.fields[k].stringValue : '');
+const path = (...p) => `${DB()}/${p.join('/')}`;
+const cleanProfile = (uid, d) => {
+  const username = field(d, 'username'), country = field(d, 'country');
+  return USERNAME_RE.test(username) ? { uid, username, country: COUNTRY_RE.test(country) ? country : '' } : null;
+};
+
+async function getDoc(p) {
+  try { return await api(p); } catch (e) { if (e.status === 404) return null; throw e; }
+}
+
+// Loads this account's profile into the session. Returns it, or null if no username yet.
+export async function loadProfile() {
+  if (!acct) return null;
+  const p = cleanProfile(acct.uid, await getDoc(path('profiles', acct.uid)));
+  if (p) { acct.username = p.username; acct.country = p.country; saveAcct(); }
+  return p;
+}
+
+// Creates the profile and reserves the username in one go. Throws 'taken', 'denied' or 'network'.
+export async function claimUsername(username, country) {
+  if (!USERNAME_RE.test(username) || !COUNTRY_RE.test(country)) throw new Error('invalid');
+  try {
+    await commit([
+      { update: { name: path('profiles', acct.uid), fields: { username: str(username), country: str(country) } }, currentDocument: { exists: false } },
+      { update: { name: path('usernames', username.toLowerCase()), fields: { uid: str(acct.uid) } }, currentDocument: { exists: false } },
+    ]);
+  } catch (e) {
+    if (e.status === 403) {
+      // Either the account is not on the list, or the username belongs to someone else.
+      const owner = await getDoc(path('usernames', username.toLowerCase())).catch(() => null);
+      throw new Error(owner ? 'taken' : 'denied');
+    }
+    if (e.status === 409 || e.status === 400) throw new Error('taken');
+    throw new Error(e.message === 'signed-out' ? 'signed-out' : 'network');
+  }
+  acct.username = username; acct.country = country; saveAcct();
+}
+
+export async function setCountry(country) {
+  if (!COUNTRY_RE.test(country)) return;
+  await api(`${path('profiles', acct.uid)}?updateMask.fieldPaths=country&currentDocument.exists=true`, { method: 'PATCH', body: JSON.stringify({ fields: { country: str(country) } }) });
+  acct.country = country; saveAcct();
+}
+
+// Finds a player by username. Returns { uid, username, country } or null.
+export async function findPlayer(username) {
+  if (!USERNAME_RE.test(username)) return null;
+  const u = await getDoc(path('usernames', username.toLowerCase()));
+  const uid = field(u, 'uid');
+  if (!/^[A-Za-z0-9]{1,128}$/.test(uid)) return null;
+  return cleanProfile(uid, await getDoc(path('profiles', uid)));
+}
+
+async function query(fieldPath, value) {
+  const rows = await api(`${DB()}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'friends' }], where: { fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: str(value) } }, limit: 500 } }) });
+  return (Array.isArray(rows) ? rows : []).map((r) => r.document).filter(Boolean);
+}
+
+// All friendships of this account: { id, uid, username, status: 'friend' | 'incoming' | 'sent' }.
+export async function listFriends() {
+  const me = acct.uid;
+  const docs = [...await query('a', me), ...await query('b', me)];
+  const out = [];
+  for (const d of docs) {
+    const a = field(d, 'a'), b = field(d, 'b'), by = field(d, 'by'), st = field(d, 'status');
+    if (a !== me && b !== me) continue;
+    const other = a === me ? { uid: b, username: field(d, 'bn') } : { uid: a, username: field(d, 'an') };
+    if (!USERNAME_RE.test(other.username)) continue;
+    out.push({ id: d.name.split('/').pop(), ...other, status: st === 'accepted' ? 'friend' : (by === me ? 'sent' : 'incoming') });
+  }
+  return out.sort((x, y) => x.username.localeCompare(y.username));
+}
+
+// Sends a friend request. Throws 'self', 'unknown', 'exists' or 'network'.
+export async function addFriend(username) {
+  const p = await findPlayer(username);
+  if (!p) throw new Error('unknown');
+  if (p.uid === acct.uid) throw new Error('self');
+  const [a, b] = [acct.uid, p.uid].sort();
+  const names = { [acct.uid]: acct.username, [p.uid]: p.username };
+  try {
+    await commit([{ update: { name: path('friends', a + '_' + b), fields: { a: str(a), b: str(b), an: str(names[a]), bn: str(names[b]), by: str(acct.uid), status: str('pending') } }, currentDocument: { exists: false } }]);
+  } catch (e) {
+    if (e.status === 403 || e.status === 409 || e.status === 400) throw new Error('exists');
+    throw new Error('network');
+  }
+  return p;
+}
+
+const pairOk = (id) => /^[A-Za-z0-9]{1,128}_[A-Za-z0-9]{1,128}$/.test(id) && id.split('_').includes(acct.uid);
+export async function acceptFriend(id) {
+  if (!pairOk(id)) return;
+  await api(`${path('friends', id)}?updateMask.fieldPaths=status&currentDocument.exists=true`, { method: 'PATCH', body: JSON.stringify({ fields: { status: str('accepted') } }) });
+}
+export async function removeFriend(id) {
+  if (!pairOk(id)) return;
+  await api(path('friends', id), { method: 'DELETE' });
 }

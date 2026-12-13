@@ -1,23 +1,78 @@
 rules_version = '2';
-// DartDuel: each signed-in player can only read and write their own matches.
-// Everything else is refused (no rule = no access).
+// DartDuel cloud rules. Default: everything is refused; only what is listed below is allowed.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Who may use the cloud at all: Google sign-in with a verified email…
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+    // …and (closed sign-up) an email from this list. Put the real addresses here, in lower case.
+    function allowed() {
+      return signedIn()
+        && request.auth.token.email in ['ton.adresse@gmail.com', 'adresse.du.pote@gmail.com'];
+    }
+    function me() { return request.auth.uid; }
+    function doc(coll, id) { return /databases/$(database)/documents/$(coll)/$(id); }
+
+    // Stats: each player only ever touches their own matches.
     match /users/{uid}/matches/{matchId} {
-      // Only the Google accounts listed below can use the cloud (everyone else is refused).
-      function isOwner() {
-        return request.auth != null && request.auth.uid == uid
-          && request.auth.token.firebase.sign_in_provider == 'google.com'
-          && request.auth.token.email_verified == true
-          && request.auth.token.email in ['ton.adresse@gmail.com', 'adresse.du.pote@gmail.com'];
-      }
-      allow read, delete: if isOwner();
-      allow create, update: if isOwner()
+      allow read, delete: if allowed() && me() == uid;
+      allow create, update: if allowed() && me() == uid
         && matchId.matches('^[a-z0-9]{1,40}$')
         && request.resource.data.keys().hasOnly(['j', 'date'])
         && request.resource.data.j is string
         && request.resource.data.j.size() < 20000
         && request.resource.data.date is int;
+    }
+
+    // Public profile = username + country (no email, no photo). Created once, together with its username;
+    // afterwards only the country can change.
+    match /profiles/{uid} {
+      allow get: if allowed();
+      allow update: if allowed() && me() == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['country'])
+        && request.resource.data.country.matches('^[A-Z]{2}$');
+      allow create: if allowed() && me() == uid
+        && request.resource.data.keys().hasOnly(['username', 'country'])
+        && request.resource.data.country is string
+        && request.resource.data.country.matches('^[A-Z]{2}$')
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[A-Za-z0-9_]{3,16}$')
+        && getAfter(doc('usernames', request.resource.data.username.lower())).data.uid == uid;
+    }
+
+    // Username → uid, so friends can be found by username. Unique (create only, never overwritten).
+    match /usernames/{key} {
+      allow get: if allowed();
+      allow create: if allowed()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me()
+        && getAfter(doc('profiles', me())).data.username.lower() == key;
+    }
+
+    // Friendship between two players, id "<smaller uid>_<bigger uid>".
+    // The sender creates it "pending"; only the other player can accept; either one can delete it.
+    match /friends/{pair} {
+      allow read: if allowed() && (me() == resource.data.a || me() == resource.data.b);
+      allow create: if allowed()
+        && request.resource.data.keys().hasOnly(['a', 'b', 'an', 'bn', 'by', 'status'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.by == me()
+        && (me() == request.resource.data.a || me() == request.resource.data.b)
+        && request.resource.data.a < request.resource.data.b
+        && pair == request.resource.data.a + '_' + request.resource.data.b
+        && request.resource.data.an == get(doc('profiles', request.resource.data.a)).data.username
+        && request.resource.data.bn == get(doc('profiles', request.resource.data.b)).data.username;
+      allow update: if allowed()
+        && resource.data.status == 'pending'
+        && (me() == resource.data.a || me() == resource.data.b)
+        && me() != resource.data.by
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'accepted';
+      allow delete: if allowed() && (me() == resource.data.a || me() == resource.data.b);
     }
   }
 }
