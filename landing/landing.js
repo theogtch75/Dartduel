@@ -38,7 +38,24 @@ export function mountLanding(root) {
   renderer.setClearColor(0x000000, 0);
   scene.background = null; // the canvas is drawn over the metal background
   s.wall.visible = false;  // free space for the board to turn
-  s.dart.visible = false;
+  // The dart: once the board has gone and the logo moves to the top left, it rises spinning into the right
+  // half of the screen and keeps turning slowly there. Held by the camera, so it stays put whatever the board does.
+  const dart = s.dart;
+  scene.remove(dart);
+  dart.visible = !lite;
+  dart.rotation.x = Math.PI / 2; // tip up
+  dart.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = o.material = o.material.clone();
+    if (m.metalness > 0.9 && m.roughness > 0.3) { m.color.set(0x7c5cff); m.roughness = 0.26; m.clearcoat = 0.6; } // anodised violet barrel
+    else if (m.side === THREE.DoubleSide) { m.color.set(0x5b21b6); m.emissive = new THREE.Color(0x2e1065); m.emissiveIntensity = 0.35; m.roughness = 0.4; } // flights
+  });
+  const spinner = new THREE.Group(); spinner.add(dart);
+  const holder = new THREE.Group(); holder.add(spinner); holder.rotation.z = -0.38; holder.scale.setScalar(1.9);
+  const glow = new THREE.PointLight(0xa78bfa, 6, 6, 2); glow.position.set(-1.2, 1.2, 1.5); holder.add(glow);
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2, 3, 4); holder.add(key);
+  camera.add(holder); scene.add(camera);
+  const t0 = performance.now();
   // Soft room light from the viewer's side, so the back of the board reads as moulded plastic, not a black hole.
   const fill = new THREE.DirectionalLight(0xfff3ea, 1.6);
   fill.position.set(4, 5, 12);
@@ -91,7 +108,15 @@ export function mountLanding(root) {
     });
   }
 
-  const st = { spin: Math.PI, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0, up: 0 };
+  const st = { spin: Math.PI, cx: 7.5, cz: 15.5, cy: 1.2, light: 25, env: 1, fade: 1, logo: 0, up: 0, dart: 0 };
+  const placeDart = () => {
+    const D = 7, halfH = D * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), halfW = halfH * camera.aspect;
+    const e = st.dart;
+    holder.visible = e > 0.001;
+    holder.position.set(halfW * 0.48, (1 - e) * (-halfH * 2 - 2.5) + 1.25, -D);
+    const slow = reduce ? 0 : (performance.now() - t0) / 1000 * 0.55;
+    spinner.rotation.y = slow + e * Math.PI * 6;
+  };
   const layer = q('.ld-l1');
   const TOP = 72, SMALL = 0.5; // logo's resting place above the menu, and its scale there
   const draw = () => {
@@ -104,8 +129,10 @@ export function mountLanding(root) {
     s.setRoom(st.env);
     camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
     camera.updateProjectionMatrix();
+    board.visible = st.fade > 0;
+    placeDart();
     renderer.render(scene, camera);
-    canvas.style.opacity = st.fade;
+    canvas.style.opacity = st.fade > 0 ? st.fade : (dart.visible && st.dart > 0 ? 1 : 0);
     placeHud();
     place();
   };
@@ -126,9 +153,9 @@ export function mountLanding(root) {
   const skip = document.getElementById('skip');
   let done = false;
   const tl = gsap.timeline({ paused: true, onUpdate: () => {
-    done = st.fade <= 0;
+    done = st.fade <= 0 && !(dart.visible && st.dart > 0);
     canvas.style.visibility = done ? 'hidden' : '';
-    hud.style.visibility = done ? 'hidden' : '';
+    hud.style.visibility = st.fade <= 0 ? 'hidden' : '';
     hint.style.opacity = Math.max(0, 1 - tl.progress() * 12);
     if (skip) skip.hidden = tl.progress() > 0.97;
     if (!done) draw(); else place();
@@ -142,7 +169,11 @@ export function mountLanding(root) {
     .to(st, { cz: 60, duration: 2.1, ease: 'power2.in' }, 1.5)
     .to(st, { fade: 0, duration: 0.9, ease: 'none' }, 2.9)
     .to(st, { logo: 1, duration: 1.3, ease: 'power1.out' }, 3.0)
-    .to(st, { up: 1, duration: 2.2, ease: 'power1.inOut' }, 3.8);
+    .to(st, { up: 1, duration: 2.2, ease: 'power1.inOut' }, 3.8)
+    .to(st, { dart: 1, duration: 2.2, ease: 'power2.out' }, 3.8);
+  // Keeps the dart turning once the scroll has stopped.
+  const spinLoop = () => { if (!root.isConnected) return; if (dart.visible && st.dart > 0 && st.fade <= 0 && !document.hidden) draw(); requestAnimationFrame(spinLoop); };
+  if (!lite) requestAnimationFrame(spinLoop);
 
   const ro = new ResizeObserver(() => { s.resize(); room(); if (!done) draw(); else place(); });
   ro.observe(canvas);

@@ -27,6 +27,24 @@ service cloud.firestore {
         && request.resource.data.date is int;
     }
 
+    // Private details given at sign-up (first and last name): only the account itself reads or changes them.
+    match /users/{uid} {
+      allow get: if allowed() && me() == uid;
+      allow create, update: if allowed() && me() == uid
+        && request.resource.data.keys().hasOnly(['first', 'last'])
+        && request.resource.data.first is string && request.resource.data.first.size() <= 40
+        && request.resource.data.last is string && request.resource.data.last.size() <= 40;
+    }
+
+    // Presence: last time the app was open. Written by its owner (server time only), read by accepted friends.
+    function pairId(x, y) { return x < y ? x + '_' + y : y + '_' + x; }
+    match /presence/{uid} {
+      allow get: if allowed() && (me() == uid || get(doc('friends', pairId(me(), uid))).data.status == 'accepted');
+      allow create, update: if allowed() && me() == uid
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+    }
+
     // Public profile = username + country (no email, no photo). Created once, together with its username;
     // afterwards only the country can change.
     match /profiles/{uid} {

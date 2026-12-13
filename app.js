@@ -1,7 +1,7 @@
 import { DEMO, AS } from './env.js';
 import { newConfig, compute, summarize, cleanName, cleanEvent, cleanEvents, cleanConfig, MAX_EVENTS } from './game.js';
 import { startComputer as realComputer, startCamera, newRoomSecret, validSecret, validKey, deriveRoomKey } from './net.js';
-import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
+import { h, esc, icon, gameView, setupForm, wireSegs, segVal, statRows } from './ui.js';
 import { t, lang, setLang, locale } from './i18n.js';
 import * as realCloud from './cloud.js';
 import * as demoCloud from './cloud-demo.js';
@@ -69,9 +69,12 @@ function friendsBox() {
   return `<section><h2 class="m-h2">${t('Friends')}</h2><button class="ghost m-stats" id="friends">${t('View')}</button></section>`;
 }
 
-function aggregate(name) {
+// Match category for the stats: 501, 301 (x01 from another start) or cricket.
+const catOf = (m) => (m.mode === 'cricket' ? 'cricket' : String(m.start || 501));
+function aggregate(name, cat) {
   const a = { matches: 0, wins: 0, legs: 0, x01: { n: 0, darts: 0, points: 0, f9p: 0, f9d: 0, coA: 0, coH: 0, bestCo: 0, bestLeg: 0, legDarts: [], best: 0, n180: 0, n140: 0, n100: 0, n60: 0 }, cr: { n: 0, darts: 0, marks: 0 } };
   for (const m of store.matches) {
+    if (cat && catOf(m) !== cat) continue;
     const i = m.names.indexOf(name); if (i < 0) continue;
     const s = m.stats[i] || {};
     a.matches++; if (m.winner === i) a.wins++; a.legs += m.legsWon[i] || 0;
@@ -88,81 +91,92 @@ function aggregate(name) {
   return a;
 }
 
-// Tous les adversaires rencontrés (local et en ligne) avec le face-à-face et leurs stats.
-function opponents(me) {
-  const opp = {};
-  for (const m of store.matches) {
-    const i = m.names.indexOf(me); if (i < 0) continue;
-    for (let o = 0; o < m.names.length; o++) {
-      if (o === i) continue;
-      const name = m.names[o];
-      const r = opp[name] ||= { n: 0, w: 0, l: 0, local: 0, online: 0, myD: 0, myP: 0, thD: 0, thP: 0, last: 0 };
-      r.n++; if (m.winner === i) r.w++; else if (m.winner === o) r.l++;
-      if (m.online) r.online++; else r.local++;
-      if (m.mode === '501') { r.myD += m.stats[i]?.darts || 0; r.myP += m.stats[i]?.points || 0; r.thD += m.stats[o]?.darts || 0; r.thP += m.stats[o]?.points || 0; }
-      r.last = Math.max(r.last, m.date);
-    }
-  }
-  const rows = Object.entries(opp).sort((a, b) => b[1].last - a[1].last).map(([n, r]) => `<tr data-o="${esc(n)}">
-    <td class="nm">${esc(n)}</td>
-    <td>${r.local ? `<span class="tag">${t('local')}</span>` : ''}${r.online ? `<span class="tag">${t('online')}</span>` : ''}</td>
-    <td class="n">${r.n > 1 ? t('{n} matches', { n: r.n }) : t('1 match')}</td>
-    <td class="res ${r.w >= r.l ? 'w' : 'l'}">${r.w} ${t('W')} – ${r.l} ${t('L')}</td>
-    <td class="n">${t('your avg')} <b>${r.myD ? fmt(r.myP / r.myD * 3, 1) : '–'}</b></td>
-    <td class="n">${t('their avg')} <b>${r.thD ? fmt(r.thP / r.thD * 3, 1) : '–'}</b></td>
-  </tr>`).join('');
-  return rows ? `<table class="hist opp">${rows}</table>` : `<div class="empty">${t('No opponents yet.')}</div>`;
-}
-
-function statsPage(selected) {
+// Stats: the player's profile first, then 501 / 301 / Cricket, then every match (tap one for its details).
+// who = a friend's username to see their figures from the matches played together on this account.
+let statsCat = '501';
+function statsPage(who) {
   setBg(true);
+  const mine = store.name;
   const names = [...new Set(store.matches.flatMap((m) => m.names))];
-  const me = selected && names.includes(selected) ? selected : (names.includes(store.name) ? store.name : names[0]);
+  const me = who && who !== mine ? who : mine;
+  const friendView = me !== mine;
   $app.innerHTML = '';
-  const el = h(`<div class="page wide">
+  const el = h(`<div class="page wide stats">
     <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Stats')}</h2><span></span></header>
     <div id="body"></div>
   </div>`);
   el.querySelector('#back').onclick = home;
   const body = el.querySelector('#body');
-  if (!me) { body.innerHTML = `<div class="empty">${t('No matches yet.')}</div>`; $app.append(el); syncStats(() => { if (el.isConnected) statsPage(); }); return; }
-  const a = aggregate(me);
-  const x = a.x01;
+  const acc = cloud.account();
+  const all = aggregate(me);
+  const cats = [['501', '501'], ['301', '301'], ['cricket', 'Cricket']];
+  const a = aggregate(me, statsCat), x = a.x01;
   const tile = (label, value, note = '') => `<div class="tile"><span class="lbl">${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
-  const hist = store.matches.filter((m) => m.names.includes(me)).reverse().slice(0, 40).map((m) => {
-    const i = m.names.indexOf(me), others = m.names.map((_, k) => k).filter((k) => k !== i), s = m.stats[i] || {};
-    const won = m.winner === i;
-    return `<tr><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.mode === 'cricket' ? 'Cricket' : (m.start || 501)}${m.online ? ` <span class="tag">${t('online')}</span>` : ''}</td><td>${others.length ? `${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}` : t('Solo')}</td><td class="res ${won ? 'w' : 'l'}">${won ? t('W') : t('L')} ${[m.legsWon[i], ...others.map((o) => m.legsWon[o])].join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`;
-  }).join('');
-  body.innerHTML = `
-    <div class="chips">${names.map((n) => `<button data-n="${esc(n)}" class="${n === me ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
-    <div class="tiles chalk">
-      ${tile(t('Matches'), a.matches, t('{w} won · {p}%', { w: a.wins, p: a.matches ? Math.round(a.wins / a.matches * 100) : 0 }))}
-      ${tile(t('501 average'), x.darts ? fmt(x.points / x.darts * 3, 2) : '–')}
+  const pct = (w, n) => (n ? Math.round(w / n * 100) : 0);
+  const tiles = statsCat === 'cricket' ? `
+      ${tile(t('Matches'), a.matches, t('{w} won · {p}%', { w: a.wins, p: pct(a.wins, a.matches) }))}
+      ${tile(t('Marks per round'), a.cr.darts ? fmt(a.cr.marks / a.cr.darts * 3, 2) : '–')}
+      ${tile(t('Darts thrown'), a.cr.darts || '–')}` : `
+      ${tile(t('Matches'), a.matches, t('{w} won · {p}%', { w: a.wins, p: pct(a.wins, a.matches) }))}
+      ${tile(t('Average'), x.darts ? fmt(x.points / x.darts * 3, 2) : '–')}
       ${tile(t('First 9 average'), x.f9d ? fmt(x.f9p / x.f9d * 3, 2) : '–')}
       ${tile('Checkout %', x.coA ? fmt(x.coH / x.coA * 100, 1) + '%' : '–', t('{h} of {a}', { h: x.coH, a: x.coA }))}
       ${tile(t('Best checkout'), x.bestCo || '–')}
       ${tile(t('Best leg'), x.bestLeg ? t('{n} darts', { n: x.bestLeg }) : '–', x.legDarts.length ? t('avg {x} darts', { x: fmt(x.legDarts.reduce((p, q) => p + q, 0) / x.legDarts.length, 1) }) : '')}
       ${tile(t('Highest score'), x.best || '–')}
       ${tile('180', x.n180, `140+ ${x.n140} · 100+ ${x.n100} · 60+ ${x.n60}`)}
-      ${tile(t('Cricket MPR'), a.cr.darts ? fmt(a.cr.marks / a.cr.darts * 3, 2) : '–')}
-    </div>
-    <h3 class="sec">${t('Opponents')}</h3>
-    ${opponents(me)}
-    <h3 class="sec">${t('Recent matches')}</h3>
-    <table class="hist">${hist}</table>
-    <p class="note">${cloud.account() ? t('Synced with your Google account.') : t('Saved on this device only.')}</p>
-    <button class="ghost danger" id="clear">${t('Clear history')}</button>`;
-  body.querySelectorAll('[data-n]').forEach((b) => b.onclick = () => statsPage(b.dataset.n));
-  body.querySelectorAll('[data-o]').forEach((r) => r.onclick = () => statsPage(r.dataset.o));
-  body.querySelector('#clear').onclick = async () => {
+      ${tile(t('Legs won'), a.legs)}`;
+  const list = store.matches.map((m, k) => ({ m, k })).filter(({ m }) => m.names.includes(me) && catOf(m) === statsCat).reverse();
+  const hist = list.map(({ m, k }) => {
+    const i = m.names.indexOf(me), others = m.names.map((_, j) => j).filter((j) => j !== i), s = m.stats[i] || {};
+    const won = m.winner === i;
+    return `<tr class="hm ${won ? 'w' : 'l'}" data-k="${k}"><td class="d">${new Date(m.date).toLocaleDateString(locale(), { day: '2-digit', month: 'short' })}</td><td>${m.online ? `<span class="tag">${t('online')}</span>` : `<span class="tag">${t('local')}</span>`}</td><td>${others.length ? `${t('vs')} ${others.map((o) => esc(m.names[o])).join(', ')}` : t('Solo')}</td><td class="res">${won ? t('W') : t('L')} ${[m.legsWon[i], ...others.map((o) => m.legsWon[o])].join('–')}</td><td class="n">${m.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td><td class="chev">›</td></tr>`;
+  }).join('');
+  const friendNames = names.filter((n) => n !== mine);
+  body.innerHTML = `
+    <section class="st-prof">
+      <div class="st-id">
+        <span class="st-av">${esc(me.slice(0, 2).toUpperCase())}</span>
+        <div><b>${!friendView && acc?.country ? `<span class="flag">${flag(acc.country)}</span>` : ''}${esc(me)}</b>
+        <small>${t('{n} matches', { n: all.matches })} · ${t('{w} won · {p}%', { w: all.wins, p: pct(all.wins, all.matches) })}</small></div>
+      </div>
+      <div class="st-acts">
+        ${friendView ? `<button class="ghost" id="mine">${t('My statistics')}</button>` : ''}
+        <label class="st-pick"><span>${t('See friend statistics')}</span><select id="pick"><option value="">${t('Choose a friend')}</option>${friendNames.map((n) => `<option ${n === me ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      </div>
+    </section>
+    ${friendView ? `<p class="note">${t('From the matches you played together.')}</p>` : ''}
+    <div class="seg st-cat">${cats.map(([v, l]) => `<button data-c="${v}" class="${v === statsCat ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="tiles kpi">${tiles}</div>
+    <h3 class="sec">${t('Matches')}</h3>
+    ${hist ? `<table class="hist">${hist}</table>` : `<div class="empty">${t('No matches yet.')}</div>`}
+    ${friendView ? '' : `<p class="note">${acc ? t('Synced with your Google account.') : t('Saved on this device only.')}</p>
+    <button class="ghost danger" id="clear">${t('Clear history')}</button>`}`;
+  body.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { statsCat = b.dataset.c; statsPage(me); });
+  body.querySelector('#pick').onchange = (e) => { if (e.target.value) statsPage(e.target.value); };
+  body.querySelector('#mine')?.addEventListener('click', () => statsPage());
+  // Tap a match: its full stat sheet opens below it.
+  body.querySelector('.hist')?.addEventListener('click', (e) => {
+    const r = e.target.closest('tr.hm'); if (!r) return;
+    const open = r.nextElementSibling?.classList.contains('hd');
+    body.querySelectorAll('tr.hd').forEach((d) => d.remove());
+    body.querySelectorAll('tr.hm.open').forEach((d) => d.classList.remove('open'));
+    if (open) return;
+    const m = store.matches[+r.dataset.k];
+    const detail = m.names.length === 2
+      ? `<table class="cmp"><tr class="hd-names"><td>${esc(m.names[0])}</td><th></th><td>${esc(m.names[1])}</td></tr>${statRows({ mode: m.mode }, m.stats[0] || {}, m.stats[1] || {})}</table>`
+      : `<table class="cmp three">${m.names.map((n, i) => `<tr><th>${esc(n)}</th><td>${m.legsWon[i]}</td><td>${m.mode === 'cricket' ? fmt(m.stats[i]?.mpr, 2) + ' MPR' : fmt(m.stats[i]?.avg, 1) + ' ' + t('avg')}</td></tr>`).join('')}</table>`;
+    r.classList.add('open');
+    r.insertAdjacentHTML('afterend', `<tr class="hd"><td colspan="6"><div class="hd-in"><div class="hd-meta">${new Date(m.date).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · ${m.mode === 'cricket' ? 'Cricket' : m.start || 501} · ${m.online ? t('online') : t('local')}</div>${detail}</div></td></tr>`);
+  });
+  body.querySelector('#clear')?.addEventListener('click', async () => {
     const signed = !!cloud.account();
     if (!confirm(signed ? t('Delete all stats, on every device signed in to this account?') : t('Delete all stats on this device?'))) return;
     if (signed) { try { await cloud.deleteAll(); } catch { alert(t('Could not reach the server. Nothing was deleted.')); return; } }
     store.matches = []; statsPage();
-  };
+  });
   $app.append(el);
-  syncStats(() => { if (el.isConnected) statsPage(me); });
+  syncStats(() => { if (el.isConnected) statsPage(who); });
 }
 
 // Point d'entrée pour un futur comptage automatique : window.dartInput(20, 3) = triple 20.
@@ -287,7 +301,7 @@ async function onlineGame(room, link, slot) {
   $app.append(el);
   wireSegs(el);
   cloud.loadLayout().then((l) => { if (el.isConnected) applyLayout(el, l); }).catch(() => {});
-  el.querySelector('#back').onclick = async () => {
+  const leave = async () => {
     const inv = sessionStorage.getItem('dd.inv.' + link);
     if (inv) await cloud.deleteInvite(inv).catch(() => {});
     location.href = baseUrl;
@@ -315,6 +329,7 @@ async function onlineGame(room, link, slot) {
     const v = el.querySelector('#' + kind);
     v.srcObject = stream;
     v.closest('.vbox').classList.toggle('live', !!stream);
+    if (kind === 'myBoard') el.querySelector('#setup').hidden = !!stream; // phone connected: no need for its QR any more
     if (stream) v.play().catch(() => { sndBtn.hidden = false; });
   };
   sndBtn.onclick = () => { el.querySelectorAll('video').forEach((v) => v.play().catch(() => {})); sndBtn.hidden = true; };
@@ -357,7 +372,7 @@ async function onlineGame(room, link, slot) {
   const apply = (msg) => {
     if (!state.cfg || !msg) return;
     if (msg.type === 'ev') { const ev = cleanEvent(msg.ev); if (!ev || state.events.length >= MAX_EVENTS) return; state.events.push(ev); }
-    else if (msg.type === 'undo') state.events.pop();
+    else if (msg.type === 'undo') { if (lastOwner() !== (msg.by ?? 0)) return; state.events.pop(); }
     else return;
     gv.render(); broadcast();
   };
@@ -365,6 +380,15 @@ async function onlineGame(room, link, slot) {
   const oppName = () => state.names[1 - myIndex] || t('Opponent');
   const box = () => el.querySelector('#approve');
   let endWait = 0;
+  // Leaving during a match: ask first; the match is then cancelled for both players.
+  el.querySelector('#back').onclick = () => {
+    const playing = state.cfg && compute(state.cfg, state.events).winner === null;
+    if (!playing) { leave(); return; }
+    box().innerHTML = `<div class="card alert"><p>${t('Leave and end the match? It will be cancelled for both of you and not saved.')}</p><div class="two"><button class="primary end-m" id="leaveyes">${t('Leave')}</button><button class="ghost" id="leaveno">${t('Stay')}</button></div></div>`;
+    box().querySelector('#leaveyes').onclick = () => { net?.send({ type: 'left' }); setTimeout(leave, 150); };
+    box().querySelector('#leaveno').onclick = () => { box().innerHTML = ''; };
+    box().scrollIntoView({ block: 'nearest' });
+  };
   const notice = (html, ms = 5000) => {
     box().innerHTML = `<div class="card alert note-end"><p>${html}</p></div>`;
     const n = box().firstChild;
@@ -401,8 +425,15 @@ async function onlineGame(room, link, slot) {
     else if (type === 'endno') { clearTimeout(endWait); if (msg?.withdrawn === true) { if (box().querySelector('#endyes')) box().innerHTML = ''; } else notice(t('{n} wants to keep playing.', { n: `<b>${esc(oppName())}</b>` })); }
     else if (type === 'endok' && isHost && box().querySelector('#endcancel')) { clearTimeout(endWait); cancelMatch(); net?.send({ type: 'ended' }); notice(t('Match cancelled. It was not saved.')); }
     else if (type === 'ended' && !isHost) { clearTimeout(endWait); notice(t('Match cancelled. It was not saved.')); }
+    else if (type === 'left') {
+      clearTimeout(endWait);
+      if (isHost) cancelMatch(); else { state.cfg = null; state.events = []; gv.render(); }
+      notice(t('{n} left. The match was cancelled and not saved.', { n: `<b>${esc(oppName())}</b>` }), 0);
+    }
   };
-  const END_MSGS = ['endreq', 'endok', 'endno', 'ended'];
+  const END_MSGS = ['endreq', 'endok', 'endno', 'ended', 'left'];
+  // Who entered the last score: the player whose turn it was just before it. Undo only takes back your own.
+  const lastOwner = () => (state.cfg && state.events.length ? compute(state.cfg, state.events.slice(0, -1)).current : -1);
   const startMatch = (cfg) => {
     state.cfg = cfg; state.events = [];
     el.querySelector('#matchsetup').open = false;
@@ -412,7 +443,8 @@ async function onlineGame(room, link, slot) {
   const gv = gameView({
     getState: () => state,
     onEvent: (ev) => isHost ? apply({ type: 'ev', ev }) : net?.send({ type: 'ev', ev }),
-    onUndo: () => isHost ? apply({ type: 'undo' }) : net?.send({ type: 'undo' }),
+    onUndo: () => isHost ? apply({ type: 'undo', by: 0 }) : net?.send({ type: 'undo' }),
+    canUndo: () => lastOwner() === myIndex,
     canInput: () => isHost || !!net?.connected,
     onSaveMatch: (st) => saveMatch(st, true),
     onState: (st) => { focusBoard(st); el.querySelector('#matchsetup')?.toggleAttribute('hidden', !!state.cfg); },
@@ -449,7 +481,7 @@ async function onlineGame(room, link, slot) {
             if (approval === 'pending') { askApproval(nm); return; }
             if (approval !== 'yes') { net?.kick(); return; }
             state.names[1] = nm; if (state.cfg) state.cfg.names[1] = nm; gv.render(); broadcast();
-          } else if (approval === 'yes') { if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg); else apply(msg); }
+          } else if (approval === 'yes') { if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg); else if (msg?.type === 'undo') apply({ type: 'undo', by: 1 }); else apply(msg); }
         } else if (END_MSGS.includes(msg?.type)) onEndMsg(msg.type, msg);
         else if (msg?.type === 'state') {
           if (msg.cfg && !state.cfg) el.querySelector('#setup').open = false; // match starting: room for the scores
@@ -565,16 +597,41 @@ function joinFriendGame(inv) {
   history.replaceState(null, '', `${baseUrl}#r=${inv.link}&s=B`);
   onlineGame(inv.key, inv.link, 'B');
 }
+// "2 min ago", "3 h ago", "12 Dec": when a friend was last on DartDuel.
+function seenText(at) {
+  if (!at) return t('Not seen yet');
+  const d = Date.now() - at;
+  if (d < cloud.ONLINE_MS) return t('Online');
+  if (d < 3600e3) return t('Last seen {n} min ago', { n: Math.max(1, Math.round(d / 60e3)) });
+  if (d < 86400e3) return t('Last seen {n} h ago', { n: Math.round(d / 3600e3) });
+  return t('Last seen {d}', { d: new Date(at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) });
+}
+// Online: only the friends who have the app open right now (green dot), refreshed every 30 s.
+// Friend requests waiting for me show as a notice at the top of the menu.
 function playWithFriends(el, perr) {
   const box = el.querySelector('#playlist'), invBox = el.querySelector('#invites');
   box.innerHTML = `<div class="note">${t('Loading…')}</div>`;
-  cloud.listFriends().then((l) => {
-    const fr = l.filter((f) => f.status === 'friend');
-    box.innerHTML = fr.length
-      ? `<ul class="f-list">${fr.map((f) => `<li><span class="nm">${esc(f.username)}</span><span class="acts"><button class="primary" data-uid="${esc(f.uid)}" data-n="${esc(f.username)}">${t('Invite')}</button></span></li>`).join('')}</ul>`
-      : `<p class="note">${t('Add a friend to play online.')}</p><div class="m-actions"><button class="ghost" id="tofriends">${t('Friends')}</button></div>`;
-    box.querySelector('#tofriends')?.addEventListener('click', () => friendsPage());
-  }).catch(() => { box.innerHTML = `<p class="note">${t('Could not reach the server. Try again.')}</p>`; });
+  let reqShown = false;
+  const refresh = async () => {
+    if (!box.isConnected) return;
+    try {
+      const l = await cloud.listFriends();
+      const fr = l.filter((f) => f.status === 'friend'), inc = l.filter((f) => f.status === 'incoming');
+      const seen = fr.length ? await cloud.lastSeen(fr.map((f) => f.uid)) : {};
+      const on = fr.filter((f) => Date.now() - (seen[f.uid] || 0) < cloud.ONLINE_MS);
+      box.innerHTML = on.length
+        ? `<ul class="f-list">${on.map((f) => `<li><span class="nm"><i class="dot on"></i>${esc(f.username)}</span><span class="acts"><button class="primary" data-uid="${esc(f.uid)}" data-n="${esc(f.username)}">${t('Invite')}</button></span></li>`).join('')}</ul>`
+        : `<p class="note">${fr.length ? t('None of your friends is online right now.') : t('Add a friend to play online.')}</p><div class="m-actions"><button class="ghost" id="tofriends">${t('Friends')}</button></div>`;
+      box.querySelector('#tofriends')?.addEventListener('click', () => friendsPage());
+      if (inc.length && !reqShown) {
+        reqShown = true;
+        el.querySelector('#menu .m-top')?.insertAdjacentHTML('afterend', `<div class="m-req"><i class="dot req"></i><span>${inc.length > 1 ? t('{n} friend requests', { n: inc.length }) : t('{n} wants to be your friend', { n: `<b>${esc(inc[0].username)}</b>` })}</span><button class="ghost" id="seereq">${t('See')}</button></div>`);
+        el.querySelector('#seereq').onclick = () => friendsPage('requests');
+      }
+    } catch { box.innerHTML = `<p class="note">${t('Could not reach the server. Try again.')}</p>`; }
+    setTimeout(refresh, 30000);
+  };
+  setTimeout(refresh, 0); // after the menu is on the page
   box.onclick = async (e) => {
     const b = e.target.closest('button[data-uid]'); if (!b) return;
     b.disabled = true; perr.textContent = '';
@@ -813,7 +870,13 @@ function signInPage() {
         <button role="tab" data-m="signin">${t('Sign in')}</button>
       </div>
       <h2 class="a-h" id="ah"></h2>
-      <button class="primary a-google" id="signin">${icon.google}<span>${t('Continue with Google')}</span></button>
+      <div class="a-form" id="aform">
+        <div class="a-two"><label class="field"><span class="lbl">${t('First name')}</span><input id="fn" maxlength="40" autocomplete="given-name"></label>
+        <label class="field"><span class="lbl">${t('Last name')}</span><input id="ln" maxlength="40" autocomplete="family-name"></label></div>
+        <label class="field"><span class="lbl">${t('Username')}</span><input id="un" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('3 to 16 letters, digits or _')}"></label>
+        <label class="field"><span class="lbl">${t('Nationality')}</span><select id="cc"><option value="">—</option>${countryOptions(guessCountry())}</select></label>
+      </div>
+      <button class="primary a-google" id="signin">${icon.google}<span id="gl"></span></button>
       <div class="err" id="aerr">${esc(authMsg)}</div>
     </div>
   </div></div>`);
@@ -822,10 +885,24 @@ function signInPage() {
     authMode = m;
     el.querySelectorAll('.a-tabs button').forEach((b) => { const on = b.dataset.m === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     el.querySelector('#ah').textContent = m === 'signup' ? t('Create your account') : t('Welcome back');
+    el.querySelector('#aform').hidden = m !== 'signup';
+    el.querySelector('#gl').textContent = m === 'signup' ? t('Finish with Google') : t('Continue with Google');
   };
+  // Sign-up details are kept for the return from Google (same tab), then written with the profile.
+  try { const d = JSON.parse(sessionStorage.getItem('dd.signup') || 'null'); if (d) { el.querySelector('#fn').value = d.first || ''; el.querySelector('#ln').value = d.last || ''; el.querySelector('#un').value = d.username || ''; if (d.country) el.querySelector('#cc').value = d.country; } } catch {}
   set(authMode);
   el.querySelector('.a-tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.m); };
-  el.querySelector('#signin').onclick = () => { sessionStorage.setItem('dd.next', location.hash); sessionStorage.setItem('dd.authmode', authMode); cloud.signIn(); };
+  el.querySelector('#signin').onclick = () => {
+    const err = el.querySelector('#aerr');
+    if (authMode === 'signup') {
+      const d = { first: cloud.cleanPersonName(el.querySelector('#fn').value), last: cloud.cleanPersonName(el.querySelector('#ln').value), username: el.querySelector('#un').value.trim(), country: el.querySelector('#cc').value };
+      if (!d.first || !d.last) { err.textContent = t('Enter your first and last name.'); return; }
+      if (!cloud.USERNAME_RE.test(d.username)) { err.textContent = t('Username: 3 to 16 letters, digits or _.'); return; }
+      if (!d.country) { err.textContent = t('Choose your country.'); return; }
+      sessionStorage.setItem('dd.signup', JSON.stringify(d));
+    }
+    sessionStorage.setItem('dd.next', location.hash); sessionStorage.setItem('dd.authmode', authMode); cloud.signIn();
+  };
   el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); };
   $app.append(el);
   mountIntro(el);
@@ -837,12 +914,12 @@ function countryOptions(sel) {
     .map(([c, n]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('');
 }
 
-function profilePage() {
+function profilePage(pre) {
   const a = cloud.account();
-  const suggest = cleanName(a?.name || store.name || '', '').normalize('NFD').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
+  const suggest = pre?.username || cleanName(a?.name || store.name || '', '').normalize('NFD').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
   const el = authShell(`${authNote ? `<p class="auth-note">${esc(authNote)}</p>` : ''}<h2 class="auth-h">${t('Create your player')}</h2>
     <label class="field"><span class="lbl">${t('Username')}</span><input id="un" value="${esc(suggest)}" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('3 to 16 letters, digits or _')}"></label>
-    <label class="field"><span class="lbl">${t('Country')}</span><select id="cc"><option value="">—</option>${countryOptions(guessCountry())}</select></label>
+    <label class="field"><span class="lbl">${t('Country')}</span><select id="cc"><option value="">—</option>${countryOptions(pre?.country || guessCountry())}</select></label>
     <button class="primary block" id="ok">${t('Create account')}</button>
     <div class="err" id="aerr"></div>
     <button class="ghost" id="out">${t('Sign out')}</button>`);
@@ -852,7 +929,7 @@ function profilePage() {
     if (!cloud.USERNAME_RE.test(un)) { err.textContent = t('Username: 3 to 16 letters, digits or _.'); return; }
     if (!cc) { err.textContent = t('Choose your country.'); return; }
     ok.disabled = true; err.textContent = '';
-    try { await cloud.claimUsername(un, cc); store.name = un; syncStats(); route(); }
+    try { await cloud.claimUsername(un, cc, pre); sessionStorage.removeItem('dd.signup'); store.name = un; syncStats(); route(); }
     catch (e) {
       ok.disabled = false;
       err.textContent = { taken: t('This username is taken.'), denied: t('This Google account is not allowed on DartDuel.'), 'signed-out': t('Session expired. Sign in again.') }[e.message] || t('Could not reach the server. Try again.');
@@ -868,30 +945,39 @@ async function friendsCount() {
   return (f ? `<span class="mono">${t(f > 1 ? '{n} friends' : '1 friend', { n: f })}</span>` : (inc ? t('Requests') : '')) + (inc ? `<span class="badge">${inc}</span>` : '');
 }
 
-function friendsPage() {
+function friendsPage(tab = 'friends') {
   setBg(true);
   $app.innerHTML = '';
   const el = h(`<div class="page friends">
     <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Friends')}</h2><span></span></header>
     <div class="f-add"><input id="who" maxlength="16" placeholder="${t('Username')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" id="add">${t('Add')}</button></div>
     <div class="err" id="ferr"></div>
+    <div class="seg f-tabs" id="ftabs"></div>
     <div id="lists"><div class="empty">${t('Loading…')}</div></div>
   </div>`);
   el.querySelector('#back').onclick = () => { home(); requestAnimationFrame(() => document.getElementById('menu')?.scrollIntoView()); };
   const err = el.querySelector('#ferr'), lists = el.querySelector('#lists');
-  const row = (f, actions) => `<li data-id="${esc(f.id)}"><span class="nm">${esc(f.username)}</span><span class="acts">${actions}</span></li>`;
+  const row = (f, actions, sub = '') => `<li data-id="${esc(f.id)}"><span class="nm">${esc(f.username)}${sub}</span><span class="acts">${actions}</span></li>`;
+  // Three tabs: Friends (with when they were last on, and their stats), Requests (to me), Sent (by me).
+  const tabsEl = el.querySelector('#ftabs');
   async function load() {
-    let l;
+    let l, seen = {};
     try { l = await cloud.listFriends(); } catch { lists.innerHTML = `<div class="empty">${t('Could not reach the server. Try again.')}</div>`; return; }
     const inc = l.filter((f) => f.status === 'incoming'), sent = l.filter((f) => f.status === 'sent'), fr = l.filter((f) => f.status === 'friend');
-    lists.innerHTML = `
-      ${inc.length ? `<h3 class="sec">${t('Requests')}</h3><ul class="f-list">${inc.map((f) => row(f, `<button class="primary" data-a="accept">${t('Accept')}</button><button class="ghost" data-a="remove">${t('Decline')}</button>`)).join('')}</ul>` : ''}
-      <h3 class="sec">${t('Friends')}</h3>
-      ${fr.length ? `<ul class="f-list">${fr.map((f) => row(f, `<button class="ghost" data-a="remove" data-confirm="1">${t('Remove')}</button>`)).join('')}</ul>` : `<div class="empty">${t('No friends yet.')}</div>`}
-      ${sent.length ? `<h3 class="sec">${t('Sent')}</h3><ul class="f-list">${sent.map((f) => row(f, `<button class="ghost" data-a="remove">${t('Cancel')}</button>`)).join('')}</ul>` : ''}`;
+    if (fr.length) seen = await cloud.lastSeen(fr.map((f) => f.uid)).catch(() => ({}));
+    tabsEl.innerHTML = [['friends', t('Friends'), fr.length], ['requests', t('Requests'), inc.length], ['sent', t('Sent'), sent.length]]
+      .map(([v, n, c]) => `<button data-t="${v}" class="${v === tab ? 'on' : ''}">${n}${c ? ` <span class="${v === 'requests' ? 'badge' : 'cnt'}">${c}</span>` : ''}</button>`).join('');
+    const seenSub = (f) => { const at = seen[f.uid] || 0, on = Date.now() - at < cloud.ONLINE_MS; return `<small class="seen ${on ? 'on' : ''}"><i class="dot ${on ? 'on' : ''}"></i>${seenText(at)}</small>`; };
+    lists.innerHTML = tab === 'requests'
+      ? (inc.length ? `<ul class="f-list">${inc.map((f) => row(f, `<button class="primary" data-a="accept">${t('Accept')}</button><button class="ghost" data-a="remove">${t('Decline')}</button>`)).join('')}</ul>` : `<div class="empty">${t('No requests.')}</div>`)
+      : tab === 'sent'
+        ? (sent.length ? `<ul class="f-list">${sent.map((f) => row(f, `<button class="ghost" data-a="remove">${t('Cancel')}</button>`)).join('')}</ul>` : `<div class="empty">${t('No pending requests.')}</div>`)
+        : (fr.length ? `<ul class="f-list">${fr.map((f) => row(f, `<button class="ghost" data-a="stats" data-n="${esc(f.username)}">${t('See statistics')}</button><button class="ghost" data-a="remove" data-confirm="1">${t('Remove')}</button>`, seenSub(f))).join('')}</ul>` : `<div class="empty">${t('No friends yet.')}</div>`);
   }
+  tabsEl.onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { tab = b.dataset.t; load(); } };
   lists.onclick = async (e) => {
     const b = e.target.closest('button[data-a]'); if (!b) return;
+    if (b.dataset.a === 'stats') { statsPage(b.dataset.n); return; }
     const id = b.closest('li').dataset.id;
     if (b.dataset.confirm && !confirm(t('Remove {n} from your friends?', { n: b.closest('li').querySelector('.nm').textContent }))) return;
     b.disabled = true;
@@ -925,10 +1011,24 @@ async function route() {
     if (!a.username) {
       let p = null;
       try { p = await cloud.loadProfile(); } catch (e) { if (e.message === 'signed-out') return signInPage(); }
-      if (!p) { authNote = mode === 'signin' ? t('No account yet for this Google account. Create your player to continue.') : ''; return profilePage(); }
+      if (!p && mode === 'signin') {
+        // Sign in never creates an account: back to the sign-up form.
+        cloud.signOut(); authMode = 'signup';
+        authMsg = t('No DartDuel account for this Google account. Sign up first.');
+        return signInPage();
+      }
+      if (!p) {
+        let d = null; try { d = JSON.parse(sessionStorage.getItem('dd.signup') || 'null'); } catch {}
+        if (d && cloud.USERNAME_RE.test(d.username || '') && /^[A-Z]{2}$/.test(d.country || '')) {
+          try { await cloud.claimUsername(d.username, d.country, d); sessionStorage.removeItem('dd.signup'); syncStats(); }
+          catch (e) { authNote = { taken: t('This username is taken. Choose another one.'), denied: t('This Google account is not allowed on DartDuel.') }[e.message] || t('Could not reach the server. Try again.'); return profilePage(d); }
+        } else { authNote = ''; return profilePage(); }
+      }
+      if (p) sessionStorage.removeItem('dd.signup');
       if (mode === 'signup') homeNote = t('You already have an account with this Google account. You are signed in.');
     }
     store.name = cloud.account().username;
+    cloud.startPresence();
   }
   const room = params.get('r');
   const slot = params.get('s');
@@ -943,12 +1043,14 @@ async function route() {
 // ---------- Staging: front-end demo ----------
 // Fake matches for the stats page, played out with the real engine.
 function demoSeed() {
-  if (store.matches.length) return;
+  if (store.matches.length && localStorage.getItem('dd.seed') === '2') return;
+  localStorage.setItem('dd.seed', '2');
   const opp = ['Vincent', 'MaxTreble', 'Lea_180'];
   const out = [];
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let k = 0; k < 9; k++) {
-    const cfg = newConfig({ names: ['Theo_gtch75', opp[k % 3]], legsToWin: 3 });
+  for (let k = 0; k < 12; k++) {
+    const start = k % 3 === 1 ? 301 : 501;
+    const cfg = newConfig({ names: ['Theo_gtch75', opp[k % 3]], legsToWin: 3, startScore: start });
     const ev = [];
     for (let n = 0; n < 400; n++) {
       const st = compute(cfg, ev);
@@ -962,7 +1064,7 @@ function demoSeed() {
     }
     const st = compute(cfg, ev);
     if (st.winner === null) continue;
-    out.push({ id: cfg.id, date: Date.now() - (9 - k) * 86400e3, mode: '501', start: 501, online: k % 2 === 0, names: cfg.names, legsWon: st.legsWon, winner: st.winner, stats: cfg.names.map((_, i) => summarize(st, i)) });
+    out.push({ id: cfg.id, date: Date.now() - (12 - k) * 86400e3, mode: '501', start, online: k % 2 === 0, names: cfg.names, legsWon: st.legsWon, winner: st.winner, stats: cfg.names.map((_, i) => summarize(st, i)) });
   }
   store.matches = out;
 }

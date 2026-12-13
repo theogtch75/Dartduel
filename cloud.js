@@ -194,12 +194,16 @@ export async function loadProfile() {
 }
 
 // Creates the profile and reserves the username in one go. Throws 'taken', 'denied' or 'network'.
-export async function claimUsername(username, country) {
+// names = { first, last }: private (users/{uid}, only this account reads it), optional.
+export const cleanPersonName = (v) => String(v || '').normalize('NFC').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
+export async function claimUsername(username, country, names) {
   if (!USERNAME_RE.test(username) || !COUNTRY_RE.test(country)) throw new Error('invalid');
+  const first = cleanPersonName(names?.first), last = cleanPersonName(names?.last);
   try {
     await commit([
       { update: { name: path('profiles', acct.uid), fields: { username: str(username), country: str(country) } }, currentDocument: { exists: false } },
       { update: { name: path('usernames', username.toLowerCase()), fields: { uid: str(acct.uid) } }, currentDocument: { exists: false } },
+      ...(first || last ? [{ update: { name: path('users', acct.uid), fields: { first: str(first), last: str(last) } } }] : []),
     ]);
   } catch (e) {
     if (e.status === 403) {
@@ -272,6 +276,30 @@ export async function acceptFriend(id) {
 export async function removeFriend(id) {
   if (!pairOk(id)) return;
   await api(path('friends', id), { method: 'DELETE' });
+}
+
+// ---------- Presence ----------
+// presence/{uid} = { at: server time }, written every minute while the app is open; only friends can read it.
+export const ONLINE_MS = 150e3;
+let beatT = 0;
+export function startPresence() {
+  if (beatT || !acct?.username) return;
+  const beat = () => {
+    if (!acct?.username) { beatT = 0; return; }
+    if (!document.hidden) commit([{ update: { name: path('presence', acct.uid), fields: {} }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] }]).catch(() => {});
+    beatT = setTimeout(beat, 60e3);
+  };
+  beat();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && beatT) { clearTimeout(beatT); beat(); } });
+}
+// Last time each friend was seen: { uid: ms } (0 = never / unknown).
+export async function lastSeen(uids) {
+  const out = {};
+  await Promise.all(uids.filter((u) => /^[A-Za-z0-9]{1,128}$/.test(u)).map(async (u) => {
+    const d = await getDoc(path('presence', u)).catch(() => null);
+    out[u] = Date.parse(d?.fields?.at?.timestampValue || '') || 0;
+  }));
+  return out;
 }
 
 // ---------- Game invites between friends ----------

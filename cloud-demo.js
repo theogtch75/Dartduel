@@ -19,6 +19,7 @@ export async function pushMatch() {}
 export function markPending() {}
 export async function deleteAll() {}
 export async function loadProfile() { return hasProfile() ? { uid: ME.uid, username: ME.username, country: ME.country } : null; }
+export const cleanPersonName = (v) => String(v || '').trim().slice(0, 40);
 export async function claimUsername(username, country) { ME.username = username; ME.country = country; sessionStorage.setItem('dd.demo.profile', '1'); }
 export async function setCountry(c) { ME.country = c; }
 
@@ -41,3 +42,11 @@ let layout = { ...LAYOUT_DEFAULT };
 export async function loadLayout() { return { ...layout }; }
 export async function saveLayout(l) { layout = cleanLayout(l); return layout; }
 export async function isAdmin() { return true; }
+
+// Presence: Vincent is online, MaxTreble was here 3 hours ago (the other frame of the duo view counts as online).
+export const ONLINE_MS = 150e3;
+export function startPresence() {}
+export async function lastSeen(uids) {
+  const at = { v1: Date.now() - 20e3, 'demo-me': Date.now() - 20e3, m2: Date.now() - 3 * 3600e3 };
+  return Object.fromEntries(uids.map((u) => [u, at[u] || 0]));
+}

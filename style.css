@@ -871,3 +871,61 @@ img.ld-logo { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)) drop-shadow(0 0 
 .online.host #gv > * > .empty { display: none; }
 .duo { align-content: center; }
 .duo-fit { flex: 0 0 auto; aspect-ratio: 1440 / 900; max-height: calc(100vh - 140px); }
+
+/* Sign-up form on the entry page */
+.a-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.a-form[hidden] { display: none; }
+.a-form .field { display: flex; flex-direction: column; gap: 6px; }
+.a-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.a-form .field { margin: 0 !important; }
+
+/* Stats page: profile first, KPI tiles with a violet tint, match history coloured by result. */
+.st-prof { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px 20px; margin: 6px 0 18px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, rgba(124, 58, 237, .10), rgba(124, 58, 237, .02)); }
+.st-id { display: flex; align-items: center; gap: 14px; }
+.st-av { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font: 600 17px var(--sans); color: #ede9fe; background: linear-gradient(145deg, #7c3aed, #3b1a78); }
+.st-id b { display: flex; align-items: center; gap: 8px; font-size: 22px; letter-spacing: -.02em; }
+.st-id small { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; }
+.st-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.st-pick { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+.st-pick select { min-width: 170px; }
+.st-cat { display: inline-flex; margin: 0 0 14px; }
+.st-cat button { min-width: 92px; }
+.tiles.kpi { background: rgba(167, 139, 250, .14) !important; border: 1px solid rgba(167, 139, 250, .22) !important; gap: 1px !important; padding: 0 !important; box-shadow: none !important; border-radius: 14px; }
+.tiles.kpi .tile { background: linear-gradient(180deg, #17112a, #110c1d) !important; border: 0 !important; }
+.tiles.kpi .tile .lbl { color: #b9a9e8; }
+.stats .hist tr.hm { cursor: pointer; }
+.stats .hist tr.hm td { border-bottom: 1px solid rgba(255, 255, 255, .05); }
+.stats .hist tr.hm.w td { background: rgba(34, 197, 94, .07); }
+.stats .hist tr.hm.l td { background: rgba(239, 68, 68, .07); }
+.stats .hist tr.hm.w td.res { color: #4ade80; }
+.stats .hist tr.hm.l td.res { color: #f87171; }
+.stats .hist tr.hm:hover td { filter: brightness(1.35); }
+.stats .hist td.chev { width: 24px; color: var(--muted); text-align: right; transition: transform .15s; }
+.stats .hist tr.hm.open td.chev { transform: rotate(90deg); }
+.stats .hist tr.hd td { padding: 0; border-bottom: 1px solid var(--line); }
+.hd-in { padding: 14px 16px 18px; background: rgba(124, 58, 237, .05); }
+.hd-meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.hd-names td { font-weight: 600; color: var(--text) !important; }
+
+/* Presence dots, friend requests */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4b4560; margin-right: 9px; vertical-align: middle; flex: none; }
+.dot.on { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .18), 0 0 10px rgba(34, 197, 94, .6); }
+.dot.req { background: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .2); }
+.badge { background: #7c3aed !important; color: #fff !important; }
+.cnt { color: var(--muted); font: 500 12px var(--mono); margin-left: 4px; }
+.f-list .nm { display: flex; flex-direction: column; gap: 3px; }
+.f-list .nm:has(> .dot) { flex-direction: row; align-items: center; }
+.seen { font: 400 13px var(--sans); color: var(--muted); display: flex; align-items: center; }
+.seen .dot { width: 7px; height: 7px; margin-right: 7px; }
+.seen.on { color: #4ade80; }
+.f-tabs { display: inline-flex; margin: 8px 0 14px; }
+.f-tabs button { min-width: 110px; }
+.m-req { display: flex; align-items: center; gap: 4px; padding: 12px 16px; margin: 0 0 18px; border: 1px solid rgba(167, 139, 250, .3); border-radius: 12px; background: rgba(124, 58, 237, .1); }
+.m-req span { flex: 1; }
+/* Online screen: connection status in green once the opponent is there */
+.conn[data-s="ok"] i { background: #22c55e !important; box-shadow: 0 0 8px rgba(34, 197, 94, .7) !important; }
+.conn[data-s="ok"] { color: #86efac !important; }
+/* The player whose turn it is gets the big top row (board + webcam), the other one the smaller bottom row. */
+@media (min-width: 981px) {
+  .online .stage { grid-template-rows: minmax(0, 63fr) minmax(0, 37fr) !important; }
+}

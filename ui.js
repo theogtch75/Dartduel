@@ -175,7 +175,7 @@ export function gameView(opts) {
     const { cfg, leg } = st;
     const can = opts.canInput();
     const dis = can ? '' : 'disabled';
-    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}${t('Undo')}</button>${opts.onEnd ? `<button class="primary end-m ${endArmed ? 'armed' : ''}" id="endm">${endArmed ? t('Tap again to end') : t('End match')}</button>` : ''}`;
+    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can || (opts.canUndo && !opts.canUndo()) ? 'disabled' : ''} ${opts.canUndo && !opts.canUndo() ? `title="${t('You can only undo your own score')}"` : ''}>${icon.undo}${t('Undo')}</button>${opts.onEnd ? `<button class="primary end-m ${endArmed ? 'armed' : ''}" id="endm">${endArmed ? t('Tap again to end') : t('End match')}</button>` : ''}`;
     if (ask) {
       return `<div class="ask"><div class="ask-t">${ask.title}</div><div class="ask-o">${ask.opts.map((o) => `<button data-ask="${o}">${o}</button>`).join('')}</div><button class="ghost" id="askcancel">${t('Back')}</button></div>`;
     }
@@ -221,14 +221,14 @@ export function gameView(opts) {
       return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div></div>
       ${saveBar()}<table class="cmp three">${rows}</table>
-      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
+      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() && !(opts.canUndo && !opts.canUndo()) ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
     </div>`;
     }
     const a = summarize(st, 0), b = summarize(st, 1);
     return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>
       ${saveBar()}<table class="cmp">${statRows(cfg, a, b)}</table>
-      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
+      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() && !(opts.canUndo && !opts.canUndo()) ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
     </div>`;
   }
 
