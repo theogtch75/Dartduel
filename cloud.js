@@ -17,7 +17,8 @@ const API = 'https://firestore.googleapis.com/v1/';
 const gfetch = (url, opt = {}) => fetch(url, { referrerPolicy: 'strict-origin', cache: 'no-store', credentials: 'omit', ...opt });
 
 const rand = () => { const b = crypto.getRandomValues(new Uint8Array(24)); return btoa(String.fromCharCode(...b)).replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]); };
-const redirectUri = () => location.origin + location.pathname;
+// Always the app's folder (…/Dartduel/), even if the page was opened as …/index.html: must match Google's allow-list exactly.
+const redirectUri = () => location.origin + location.pathname.replace(/[^/]*$/, '');
 const readJSON = (k, store = localStorage) => { try { return JSON.parse(store.getItem(k) || 'null'); } catch { return null; } };
 
 // ---------- Session ----------
