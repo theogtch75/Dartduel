@@ -5,5 +5,5 @@
 export const CLOUD = {
   apiKey: 'AIzaSyBWj-mOY0DGFtriezuuVsv5PwPPwUbC5co',    // Firebase console > Project settings > General > Web API key
   projectId: 'dartduel-ef623',   // e.g. dartduel-1234
-  clientId: '',    // Google OAuth "Web client" ID (….apps.googleusercontent.com)
+  clientId: '505997020042-ljr3qk3rqitiva9jo4ljoc0np4b0kkfu.apps.googleusercontent.com',  // Google OAuth "Web client" ID (….apps.googleusercontent.com)
 };
