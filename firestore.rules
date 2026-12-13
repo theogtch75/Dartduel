@@ -6,7 +6,10 @@ service cloud.firestore {
     match /users/{uid}/matches/{matchId} {
       function isOwner() {
         return request.auth != null && request.auth.uid == uid
-          && request.auth.token.firebase.sign_in_provider == 'google.com';
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true
+          // Only these Google accounts can use the cloud (everyone else is refused):
+          && request.auth.token.email in ['ton.adresse@gmail.com', 'adresse.du.pote@gmail.com'];
       }
       allow read, delete: if isOwner();
       allow create, update: if isOwner()
