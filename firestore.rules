@@ -4,11 +4,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/matches/{matchId} {
+      // Only the Google accounts listed below can use the cloud (everyone else is refused).
       function isOwner() {
         return request.auth != null && request.auth.uid == uid
           && request.auth.token.firebase.sign_in_provider == 'google.com'
           && request.auth.token.email_verified == true
-          // Only these Google accounts can use the cloud (everyone else is refused):
           && request.auth.token.email in ['ton.adresse@gmail.com', 'adresse.du.pote@gmail.com'];
       }
       allow read, delete: if isOwner();
