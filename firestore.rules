@@ -27,6 +27,24 @@ service cloud.firestore {
         && request.resource.data.date is int;
     }
 
+    // Private details given at sign-up (first and last name): only the account itself reads or changes them.
+    match /users/{uid} {
+      allow get: if allowed() && me() == uid;
+      allow create, update: if allowed() && me() == uid
+        && request.resource.data.keys().hasOnly(['first', 'last'])
+        && request.resource.data.first is string && request.resource.data.first.size() <= 40
+        && request.resource.data.last is string && request.resource.data.last.size() <= 40;
+    }
+
+    // Presence: last time the app was open. Written by its owner (server time only), read by accepted friends.
+    function pairId(x, y) { return x < y ? x + '_' + y : y + '_' + x; }
+    match /presence/{uid} {
+      allow get: if allowed() && (me() == uid || get(doc('friends', pairId(me(), uid))).data.status == 'accepted');
+      allow create, update: if allowed() && me() == uid
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+    }
+
     // Public profile = username + country (no email, no photo). Created once, together with its username;
     // afterwards only the country can change.
     match /profiles/{uid} {
@@ -46,6 +64,8 @@ service cloud.firestore {
     // Username → uid, so friends can be found by username. Unique (create only, never overwritten).
     match /usernames/{key} {
       allow get: if allowed();
+      // Suggestions while typing a friend's username: small pages only (8 per query in the app).
+      allow list: if allowed() && request.query.limit <= 10;
       allow create: if allowed()
         && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == me()
@@ -79,7 +99,8 @@ service cloud.firestore {
     match /invites/{pair} {
       allow read: if allowed() && (me() == resource.data.from || me() == resource.data.to);
       allow create, update: if allowed()
-        && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'link', 'key', 'at'])
+        && request.resource.data.keys().hasOnly(['from', 'to', 'fromName', 'link', 'key', 'at', 'game'])
+        && (!('game' in request.resource.data) || (request.resource.data.game is string && request.resource.data.game.size() <= 60))
         && request.resource.data.from == me()
         && request.resource.data.to != me()
         && (pair == me() + '_' + request.resource.data.to || pair == request.resource.data.to + '_' + me())

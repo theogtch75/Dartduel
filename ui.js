@@ -175,7 +175,7 @@ export function gameView(opts) {
     const { cfg, leg } = st;
     const can = opts.canInput();
     const dis = can ? '' : 'disabled';
-    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can ? 'disabled' : ''}>${icon.undo}${t('Undo')}</button>${opts.onEnd ? `<button class="primary end-m ${endArmed ? 'armed' : ''}" id="endm">${endArmed ? t('Tap again to end') : t('End match')}</button>` : ''}`;
+    const undoBtn = `<button class="ghost" id="undo" ${!opts.getState().events.length || !can || (opts.canUndo && !opts.canUndo()) ? 'disabled' : ''} ${opts.canUndo && !opts.canUndo() ? `title="${t('You can only undo your own score')}"` : ''}>${icon.undo}${t('Undo')}</button>${opts.onEnd ? `<button class="primary end-m ${endArmed ? 'armed' : ''}" id="endm">${endArmed ? t('Tap again to end') : t('End match')}</button>` : ''}`;
     if (ask) {
       return `<div class="ask"><div class="ask-t">${ask.title}</div><div class="ask-o">${ask.opts.map((o) => `<button data-ask="${o}">${o}</button>`).join('')}</div><button class="ghost" id="askcancel">${t('Back')}</button></div>`;
     }
@@ -206,6 +206,12 @@ export function gameView(opts) {
       ${table}</details>`;
   }
 
+  function saveBar() {
+    if (!opts.askSave) return '';
+    const v = opts.askSave();
+    if (v === null) return `<div class="savebar"><span>${t('Save this match to your stats?')}</span><div class="two"><button class="primary" id="svyes">${t('Save')}</button><button class="ghost" id="svno">${t('Don’t save')}</button></div></div>`;
+    return `<div class="savebar done"><span>${v ? t('Saved to your stats') : t('Not saved')}</span></div>`;
+  }
   function endPanel(st) {
     const { cfg } = st;
     const w = st.winner;
@@ -214,15 +220,15 @@ export function gameView(opts) {
       const rows = cfg.names.map((n, i) => { const s = summarize(st, i); return `<tr><th>${esc(n)}</th><td>${st.legsWon[i]}</td><td>${cfg.mode === 'cricket' ? fmt(s.mpr, 2) + ' MPR' : fmt(s.avg, 1) + ' ' + t('avg')}</td></tr>`; }).join('');
       return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div></div>
-      <table class="cmp three">${rows}</table>
-      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
+      ${saveBar()}<table class="cmp three">${rows}</table>
+      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() && !(opts.canUndo && !opts.canUndo()) ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
     </div>`;
     }
     const a = summarize(st, 0), b = summarize(st, 1);
     return `<div class="end">
       <div class="end-head"><div class="end-title">${t('{name} wins', { name: esc(cfg.names[w]) })}</div><div class="end-score"><span>${esc(cfg.names[0])}</span><b>${st.legsWon[0]}</b><i>–</i><b>${st.legsWon[1]}</b><span>${esc(cfg.names[1])}</span></div></div>
-      <table class="cmp">${statRows(cfg, a, b)}</table>
-      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
+      ${saveBar()}<table class="cmp">${statRows(cfg, a, b)}</table>
+      <div class="row-actions">${opts.onRematch ? `<button class="primary" id="rematch">${t('Rematch')}</button>` : `<span class="hint">${t('The host starts the rematch')}</span>`}<button class="ghost" id="undo" ${opts.canInput() && !(opts.canUndo && !opts.canUndo()) ? '' : 'disabled'}>${icon.undo}${t('Undo last entry')}</button></div>
     </div>`;
   }
 
@@ -231,7 +237,7 @@ export function gameView(opts) {
     if (!cfg) { root.innerHTML = `<div class="empty">${t('Waiting for the host…')}</div>`; return; }
     const st = compute(cfg, events);
     lastSt = st;
-    if (st.winner !== null) opts.onSaveMatch?.(st);
+    if (st.winner !== null && !opts.askSave) opts.onSaveMatch?.(st);
     opts.onState?.(st);
     const head = `<div class="gv-head"><span>${cfg.mode === 'cricket' ? 'Cricket' : cfg.startScore + (cfg.doubleOut ? ' · ' + t('double out') : '')}</span><span>${t('First to {n}', { n: cfg.legsToWin })}</span><span>${t('Leg {n}', { n: st.legs.length })}</span></div>`;
     if (opts.statsEl) {
@@ -257,6 +263,8 @@ export function gameView(opts) {
     });
     $('#live')?.addEventListener('toggle', (e) => localStorage.setItem('dd.live', e.target.open ? '1' : '0'));
     $('#rematch')?.addEventListener('click', () => opts.onRematch());
+    $('#svyes')?.addEventListener('click', () => opts.onSaveChoice(true, st));
+    $('#svno')?.addEventListener('click', () => opts.onSaveChoice(false, st));
     $('#next')?.addEventListener('click', () => send({ t: 'n' }));
     $('#askcancel')?.addEventListener('click', () => { ask = null; render(); });
     root.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => ask.pick(+b.dataset.ask));
@@ -278,3 +286,50 @@ export function gameView(opts) {
 }
 
 export { onDouble };
+
+// Dropdown in the site's style instead of the browser's own menu (Safari's looks out of place).
+// Keeps the <select> as the source of truth (hidden), so forms read .value and get 'change' as before.
+export function niceSelect(sel, { search = false, placeholder = '' } = {}) {
+  sel.classList.add('ns-native');
+  sel.tabIndex = -1;
+  const w = h(`<div class="ns"><button type="button" class="ns-btn" aria-haspopup="listbox" aria-expanded="false"><span class="ns-val"></span><svg class="ns-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="ns-pop" hidden>${search ? `<input class="ns-q" placeholder="${t('Search')}" autocomplete="off" spellcheck="false">` : ''}<ul class="ns-list" role="listbox"></ul></div></div>`);
+  sel.after(w);
+  const btn = w.querySelector('.ns-btn'), pop = w.querySelector('.ns-pop'), list = w.querySelector('.ns-list'), q = w.querySelector('.ns-q');
+  const opts = () => [...sel.options].filter((o) => o.value !== '');
+  const sync = () => { const o = sel.selectedOptions[0]; const v = o && o.value !== '' ? o.textContent : (placeholder || o?.textContent || ''); w.querySelector('.ns-val').textContent = v; btn.classList.toggle('ph', !o || o.value === ''); };
+  let hi = 0;
+  const render = () => {
+    const f = (q?.value || '').trim().toLowerCase();
+    // Best matches first: the name starts with the search, then a word in it does, then it just contains it.
+    const name = (o) => o.textContent.toLowerCase().replace(/^[^a-z0-9]+/, '');
+    const rank = (o) => { const n = name(o); return n.startsWith(f) ? 0 : n.split(/[\s\-(]+/).some((w) => w.startsWith(f)) ? 1 : 2; };
+    const items = opts().filter((o) => !f || o.textContent.toLowerCase().includes(f)).map((o, i) => [o, f ? rank(o) : 0, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([o]) => o);
+    hi = Math.max(0, Math.min(hi, items.length - 1));
+    list.innerHTML = items.length ? items.map((o, i) => `<li role="option" data-v="${esc(o.value)}" class="${o.selected ? 'sel' : ''} ${i === hi ? 'hi' : ''}" aria-selected="${o.selected}">${esc(o.textContent)}</li>`).join('') : `<li class="none">${t('No match')}</li>`;
+  };
+  const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); w.classList.remove('open'); };
+  const open = () => {
+    pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); w.classList.add('open');
+    if (q) q.value = '';
+    hi = Math.max(0, opts().findIndex((o) => o.selected));
+    render();
+    (q || btn).focus();
+    list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+  };
+  const pick = (v) => { sel.value = v; sync(); close(); sel.dispatchEvent(new Event('change', { bubbles: true })); btn.focus(); };
+  btn.onclick = () => (pop.hidden ? open() : close());
+  list.onclick = (e) => { const li = e.target.closest('li[data-v]'); if (li) pick(li.dataset.v); };
+  const keys = (e) => {
+    const items = [...list.querySelectorAll('li[data-v]')];
+    if (e.key === 'Escape') { close(); btn.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (pop.hidden) { open(); return; } hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length); items.forEach((li, i) => li.classList.toggle('hi', i === hi)); items[hi]?.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'Enter' && !pop.hidden) { e.preventDefault(); if (items[hi]) pick(items[hi].dataset.v); }
+  };
+  w.addEventListener('keydown', keys);
+  q?.addEventListener('input', () => { hi = 0; render(); });
+  document.addEventListener('pointerdown', (e) => { if (!w.contains(e.target)) close(); });
+  sel.addEventListener('change', sync);
+  sync();
+  return w;
+}
