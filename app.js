@@ -3,6 +3,7 @@ import { startComputer, startCamera, newRoomSecret, validSecret, validKey, deriv
 import { h, esc, icon, gameView, setupForm, wireSegs, segVal } from './ui.js';
 import { t, lang, setLang, locale } from './i18n.js';
 import * as cloud from './cloud.js';
+import { COUNTRIES, flag, countryName, guessCountry } from './countries.js';
 
 const $app = document.getElementById('app');
 // Fond : pièce sombre unie (l'ancien dégradé animé et les fléchettes volantes ont été retirés).
@@ -18,7 +19,7 @@ setTimeout(hideBoot, 8000); // never stay stuck on it
 addEventListener('dd-ready', hideBoot);
 const setBg = (mode, keepBoot) => { if (!keepBoot) hideBoot(); document.body.classList.toggle('nobg', mode === false); document.body.classList.toggle('calm', mode === 'calm'); };
 // Le secret de la salle est toujours après le # : il n'est jamais envoyé au serveur web.
-const params = new URLSearchParams(location.hash.slice(1));
+let params = new URLSearchParams(location.hash.slice(1));
 const isLocalDev = ['localhost', '127.0.0.1'].includes(location.hostname);
 const baseUrl = location.origin + location.pathname + (isLocalDev ? location.search : '');
 const store = {
@@ -57,12 +58,9 @@ function syncStats(onChange) {
   }).catch((e) => { if (e.message === 'signed-out') onChange?.(); }).finally(() => { syncing = null; });
   return syncing;
 }
-function accountBox() {
-  if (!cloud.cloudEnabled) return '';
-  const a = cloud.account();
-  return `<section class="m-acct"><h2 class="m-h2">${t('Account')}</h2>${a
-    ? `<div class="m-row"><span class="who" title="${esc(a.email)}">${esc(a.email || a.name)}</span><button class="ghost" id="signout">${t('Sign out')}</button></div>`
-    : `<button class="ghost g-in" id="signin">${icon.google}${t('Sign in with Google')}</button>`}</section>`;
+function friendsBox() {
+  if (!cloud.account()?.username) return '';
+  return `<section><h2 class="m-h2">${t('Friends')}</h2><button class="ghost m-stats" id="friends">${t('View')}</button></section>`;
 }
 
 function aggregate(name) {
@@ -486,6 +484,8 @@ function home() {
   history.replaceState(null, '', baseUrl + (pendingJoin ? '#join=' + pendingJoin : ''));
   $app.innerHTML = '';
   const hasLocal = !!localStorage.getItem('dd.local');
+  const me = cloud.account()?.username ? cloud.account() : null;
+  if (me) store.name = me.username;
   setBg(true, true);
   const el = h(`<div class="homewrap">
   <a class="skip" href="#menu" id="skip">${t('Skip to game')}</a>
@@ -494,7 +494,8 @@ function home() {
   </section>
   <div class="page home" id="menu">
     <div class="m-top">
-      <label class="m-name"><span>${t('Name')}</span><input id="name" value="${esc(store.name)}" placeholder="${t('Name')}" maxlength="20" autocomplete="nickname"></label>
+      ${me ? `<div class="m-me"><span class="lbl">${t('Player')}</span><b>${me.country ? `<span class="flag">${flag(me.country)}</span>` : ''}${esc(me.username)}</b><button class="ghost" id="signout">${t('Sign out')}</button><input id="name" type="hidden" value="${esc(me.username)}"></div>`
+        : `<label class="m-name"><span>${t('Name')}</span><input id="name" value="${esc(store.name)}" placeholder="${t('Name')}" maxlength="20" autocomplete="nickname"></label>`}
       <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
     </div>
     <div class="m-modes">
@@ -512,10 +513,10 @@ function home() {
     </div>
     <div class="m-second">
       <section><h2 class="m-h2">${t('Stats')}</h2><button class="ghost m-stats" id="stats">${statsLine()}</button></section>
-      ${accountBox()}
+      ${friendsBox()}
     </div>
   </div></div>`);
-  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').focus({ preventScroll: true }); };
+  el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').type !== 'hidden' && el.querySelector('#name').focus({ preventScroll: true }); };
   // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
   import('./landing/landing.js').then((m) => { try { m.mountLanding(el.querySelector('#landing')); } catch (e) { console.warn(e); hideBoot(); } }).catch(hideBoot);
   const saveName = () => { store.name = cleanName(el.querySelector('#name').value, ''); };
@@ -535,8 +536,9 @@ function home() {
   el.querySelector('#local').onclick = () => { saveName(); localGame(); };
   el.querySelector('#resume')?.addEventListener('click', () => { try { playLocal(JSON.parse(localStorage.getItem('dd.local'))); } catch { localGame(); } });
   el.querySelector('#stats').onclick = () => statsPage();
-  el.querySelector('#signin')?.addEventListener('click', () => { saveName(); cloud.signIn(); });
-  el.querySelector('#signout')?.addEventListener('click', () => { cloud.signOut(); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); });
+  el.querySelector('#signout')?.addEventListener('click', () => { cloud.signOut(); route(); });
+  el.querySelector('#friends')?.addEventListener('click', () => friendsPage());
+  if (me) friendsCount().then((n) => { const b = el.querySelector('#friends'); if (b?.isConnected && n) b.innerHTML = n; }).catch(() => {});
   if (authMsg) { perr.textContent = authMsg; authMsg = ''; requestAnimationFrame(() => el.querySelector('#menu').scrollIntoView()); }
   syncStats(() => { const b = el.querySelector('#stats'); if (b?.isConnected) b.innerHTML = statsLine(); });
   el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; saveName(); setLang(b.dataset.l); const y = scrollY; home(); requestAnimationFrame(() => window.scrollTo(0, y)); };
@@ -559,32 +561,150 @@ function passwordPage(link, slot) {
   $app.append(el);
 }
 
-// ---------- Routage ----------
-// Back from Google sign-in: the token leaves the address bar at once, then the session is opened.
+// ---------- Compte : connexion Google, pseudo, amis ----------
+// Back from Google: the token leaves the address bar at once, then the session is opened.
 let authMsg = '';
 async function finishSignIn(p) {
   try {
     await cloud.completeSignIn(p);
-    const a = cloud.account();
-    if (!store.name && a?.name) store.name = a.name;
     cloud.markPending(store.matches.map((m) => m.id)); // this device's matches go up to the account
-    await syncStats();
   } catch (e) {
     authMsg = e.message === 'cancelled' ? '' : t('Sign-in failed. Try again.');
   }
-  home();
-  requestAnimationFrame(() => document.getElementById('menu')?.scrollIntoView());
+  const next = sessionStorage.getItem('dd.next') || '';
+  sessionStorage.removeItem('dd.next');
+  history.replaceState(null, '', baseUrl + (/^#(join=[A-Za-z0-9]{22}|r=[A-Za-z0-9]{22}&s=[AB])$/.test(next) ? next : ''));
+  params = new URLSearchParams(location.hash.slice(1));
+  route();
 }
-const room = params.get('r');
-const slot = params.get('s');
+
+function authShell(inner) {
+  setBg(true);
+  $app.innerHTML = '';
+  const el = h(`<div class="page narrow auth">
+    <img class="auth-logo" src="icons/logo-lockup.png" alt="DartDuel">
+    ${inner}
+    <div class="seg small m-lang" id="lang">${['en', 'fr'].map((l) => `<button data-l="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
+  </div>`);
+  el.querySelector('#lang').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.l === lang) return; setLang(b.dataset.l); route(); };
+  $app.append(el);
+  return el;
+}
+
+function signInPage() {
+  const el = authShell(`<button class="primary block g-in" id="signin">${icon.google}${t('Continue with Google')}</button><div class="err" id="aerr">${esc(authMsg)}</div>`);
+  authMsg = '';
+  el.querySelector('#signin').onclick = () => { sessionStorage.setItem('dd.next', location.hash); cloud.signIn(); };
+}
+
+function countryOptions(sel) {
+  const loc = locale();
+  return COUNTRIES.map((c) => [c, countryName(c, loc)]).sort((a, b) => a[1].localeCompare(b[1], loc))
+    .map(([c, n]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('');
+}
+
+function profilePage() {
+  const a = cloud.account();
+  const suggest = cleanName(a?.name || store.name || '', '').normalize('NFD').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
+  const el = authShell(`<h2 class="auth-h">${t('Create your player')}</h2>
+    <label class="field"><span class="lbl">${t('Username')}</span><input id="un" value="${esc(suggest)}" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('3 to 16 letters, digits or _')}"></label>
+    <label class="field"><span class="lbl">${t('Country')}</span><select id="cc"><option value="">—</option>${countryOptions(guessCountry())}</select></label>
+    <button class="primary block" id="ok">${t('Create account')}</button>
+    <div class="err" id="aerr"></div>
+    <button class="ghost" id="out">${t('Sign out')}</button>`);
+  const err = el.querySelector('#aerr'), ok = el.querySelector('#ok');
+  ok.onclick = async () => {
+    const un = el.querySelector('#un').value.trim(), cc = el.querySelector('#cc').value;
+    if (!cloud.USERNAME_RE.test(un)) { err.textContent = t('Username: 3 to 16 letters, digits or _.'); return; }
+    if (!cc) { err.textContent = t('Choose your country.'); return; }
+    ok.disabled = true; err.textContent = '';
+    try { await cloud.claimUsername(un, cc); store.name = un; syncStats(); route(); }
+    catch (e) {
+      ok.disabled = false;
+      err.textContent = { taken: t('This username is taken.'), denied: t('This Google account is not allowed on DartDuel.'), 'signed-out': t('Session expired. Sign in again.') }[e.message] || t('Could not reach the server. Try again.');
+      if (e.message === 'signed-out') route();
+    }
+  };
+  el.querySelector('#out').onclick = () => { cloud.signOut(); route(); };
+}
+
+async function friendsCount() {
+  const l = await cloud.listFriends();
+  const f = l.filter((x) => x.status === 'friend').length, inc = l.filter((x) => x.status === 'incoming').length;
+  return (f ? `<span class="mono">${t(f > 1 ? '{n} friends' : '1 friend', { n: f })}</span>` : (inc ? t('Requests') : '')) + (inc ? `<span class="badge">${inc}</span>` : '');
+}
+
+function friendsPage() {
+  setBg(true);
+  $app.innerHTML = '';
+  const el = h(`<div class="page friends">
+    <header class="topbar"><button class="ghost" id="back">${icon.back}${t('Home')}</button><h2>${t('Friends')}</h2><span></span></header>
+    <div class="f-add"><input id="who" maxlength="16" placeholder="${t('Username')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" id="add">${t('Add')}</button></div>
+    <div class="err" id="ferr"></div>
+    <div id="lists"><div class="empty">${t('Loading…')}</div></div>
+  </div>`);
+  el.querySelector('#back').onclick = () => { home(); requestAnimationFrame(() => document.getElementById('menu')?.scrollIntoView()); };
+  const err = el.querySelector('#ferr'), lists = el.querySelector('#lists');
+  const row = (f, actions) => `<li data-id="${esc(f.id)}"><span class="nm">${esc(f.username)}</span><span class="acts">${actions}</span></li>`;
+  async function load() {
+    let l;
+    try { l = await cloud.listFriends(); } catch { lists.innerHTML = `<div class="empty">${t('Could not reach the server. Try again.')}</div>`; return; }
+    const inc = l.filter((f) => f.status === 'incoming'), sent = l.filter((f) => f.status === 'sent'), fr = l.filter((f) => f.status === 'friend');
+    lists.innerHTML = `
+      ${inc.length ? `<h3 class="sec">${t('Requests')}</h3><ul class="f-list">${inc.map((f) => row(f, `<button class="primary" data-a="accept">${t('Accept')}</button><button class="ghost" data-a="remove">${t('Decline')}</button>`)).join('')}</ul>` : ''}
+      <h3 class="sec">${t('Friends')}</h3>
+      ${fr.length ? `<ul class="f-list">${fr.map((f) => row(f, `<button class="ghost" data-a="remove" data-confirm="1">${t('Remove')}</button>`)).join('')}</ul>` : `<div class="empty">${t('No friends yet.')}</div>`}
+      ${sent.length ? `<h3 class="sec">${t('Sent')}</h3><ul class="f-list">${sent.map((f) => row(f, `<button class="ghost" data-a="remove">${t('Cancel')}</button>`)).join('')}</ul>` : ''}`;
+  }
+  lists.onclick = async (e) => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const id = b.closest('li').dataset.id;
+    if (b.dataset.confirm && !confirm(t('Remove {n} from your friends?', { n: b.closest('li').querySelector('.nm').textContent }))) return;
+    b.disabled = true;
+    try { await (b.dataset.a === 'accept' ? cloud.acceptFriend(id) : cloud.removeFriend(id)); err.textContent = ''; } catch { err.textContent = t('Could not reach the server. Try again.'); }
+    load();
+  };
+  const add = async () => {
+    const who = el.querySelector('#who').value.trim();
+    if (!cloud.USERNAME_RE.test(who)) { err.textContent = t('Username: 3 to 16 letters, digits or _.'); return; }
+    el.querySelector('#add').disabled = true;
+    try { const p = await cloud.addFriend(who); err.textContent = ''; el.querySelector('#who').value = ''; err.innerHTML = `<span class="okmsg">${t('Request sent to {n}.', { n: esc(p.username) })}</span>`; }
+    catch (e2) { err.textContent = { unknown: t('No player with this username.'), self: t('That’s you.'), exists: t('Already friends or request pending.') }[e2.message] || t('Could not reach the server. Try again.'); }
+    el.querySelector('#add').disabled = false;
+    load();
+  };
+  el.querySelector('#add').onclick = add;
+  el.querySelector('#who').onkeydown = (e) => { if (e.key === 'Enter') add(); };
+  $app.append(el);
+  load();
+}
+
+// Account first (when the cloud is set up), then the page the URL asks for.
+// The phone camera page never asks: it is opened from the QR code of an already signed-in computer.
+async function route() {
+  if (cloud.cloudEnabled && !(validKey(params.get('k')) && params.get('cam') === '1')) {
+    const a = cloud.account();
+    if (!a) return signInPage();
+    if (!a.username) {
+      let p = null;
+      try { p = await cloud.loadProfile(); } catch (e) { if (e.message === 'signed-out') return signInPage(); }
+      if (!p) return profilePage();
+    }
+    store.name = cloud.account().username;
+  }
+  const room = params.get('r');
+  const slot = params.get('s');
+  if (validKey(params.get('k')) && (slot === 'A' || slot === 'B') && params.get('cam') === '1') cameraMode(params.get('k'), slot);
+  else if (validSecret(room) && (slot === 'A' || slot === 'B')) {
+    const key = sessionStorage.getItem('dd.key.' + room);
+    if (validKey(key)) onlineGame(key, room, slot); else passwordPage(room, slot);
+  }
+  else home();
+}
+
 if (!window.isSecureContext || !crypto.subtle) $app.innerHTML = `<div class="page narrow"><div class="empty">${t('This site must be opened over HTTPS.')}</div></div>`;
 else if (cloud.isAuthReturn(params)) { history.replaceState(null, '', baseUrl); finishSignIn(params); }
-else if (validKey(params.get('k')) && (slot === 'A' || slot === 'B') && params.get('cam') === '1') cameraMode(params.get('k'), slot);
-else if (validSecret(room) && (slot === 'A' || slot === 'B')) {
-  const key = sessionStorage.getItem('dd.key.' + room);
-  if (validKey(key)) onlineGame(key, room, slot); else passwordPage(room, slot);
-}
-else home();
+else route();
 
 // Installable app: service worker for offline local games (not on localhost test ports other than the main one).
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
