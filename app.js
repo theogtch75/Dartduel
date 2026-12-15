@@ -368,6 +368,7 @@ async function onlineGame(room, link, slot) {
   wireSegs(el);
   cloud.loadLayout().then((l) => { if (el.isConnected) applyLayout(el, l); }).catch(() => {});
   const leave = async () => {
+    localStorage.removeItem('dd.cur');
     const inv = sessionStorage.getItem('dd.inv.' + link);
     if (inv) await cloud.deleteInvite(inv).catch(() => {});
     location.href = baseUrl;
@@ -493,7 +494,17 @@ async function onlineGame(room, link, slot) {
     box.querySelector('#ok').onclick = () => decide('yes');
     box.querySelector('#ko').onclick = () => decide('no');
   };
-  const broadcast = () => { sessionStorage.setItem('dd.host.' + room, JSON.stringify({ cfg: state.cfg, events: state.events, names: state.names })); if (approval === 'yes') net?.send({ type: 'state', cfg: state.cfg, events: state.events, names: state.names }); };
+  // Current online match kept on this device (survives a closed tab or a dead battery) so "Rejoin" on the menu
+  // brings the player back into it. Dropped when the match ends, when the player leaves, and after 6 h.
+  const saveCur = () => {
+    const st = state.cfg ? compute(state.cfg, state.events) : null;
+    if (st && st.winner !== null) { localStorage.removeItem('dd.cur'); return; }
+    try {
+      localStorage.setItem('dd.cur', JSON.stringify({ link, key: room, slot, vs: state.cfg?.names?.[1 - myIndex] || vs, at: Date.now(),
+        host: isHost ? { cfg: state.cfg, events: state.events, names: state.names, ok: approval } : null }));
+    } catch {}
+  };
+  const broadcast = () => { sessionStorage.setItem('dd.host.' + room, JSON.stringify({ cfg: state.cfg, events: state.events, names: state.names })); saveCur(); if (approval === 'yes') net?.send({ type: 'state', cfg: state.cfg, events: state.events, names: state.names }); };
   const apply = (msg) => {
     if (!state.cfg || !msg) return;
     if (msg.type === 'ev') { const ev = cleanEvent(msg.ev); if (!ev || state.events.length >= MAX_EVENTS) return; state.events.push(ev); }
@@ -555,6 +566,7 @@ async function onlineGame(room, link, slot) {
       if (state.cfg && compute(state.cfg, state.events).winner === null) {
         saveForfeit(compute(state.cfg, state.events), 1 - myIndex);
         if (isHost) cancelMatch(); else { state.cfg = null; state.events = []; gv.render(); }
+        localStorage.removeItem('dd.cur');
         notice(t('{n} left the match: you win by forfeit.', { n: `<b>${esc(oppName())}</b>` }), 0);
       }
     }
@@ -649,10 +661,12 @@ async function onlineGame(room, link, slot) {
           state.names = [cleanName(msg.names?.[0], t('Player 1')), cleanName(msg.names?.[1], t('Player 2'))];
           setConn('ok', t('Opponent connected'));
           gv.render();
+          saveCur();
         }
       },
     });
     if (myBoardStream) net.relayBoard?.(myBoardStream);
+    if (!DEMO) saveCur();
     setConn('wait', t('Waiting for opponent'));
     if (!isHost) setTimeout(() => { if (!net.connected) setConn('warn', t('Host not found: check the link and the password')); }, 20000);
   } catch (e) {
@@ -766,6 +780,24 @@ function seenText(at) {
   if (d < 86400e3) return t('Last seen {n} h ago', { n: Math.round(d / 3600e3) });
   return t('Last seen {d}', { d: new Date(at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) });
 }
+// Online match cut short (tab closed, battery, crash): offer to go back into it.
+function rejoinNotice(el) {
+  let cur = null;
+  try { cur = JSON.parse(localStorage.getItem('dd.cur') || 'null'); } catch {}
+  if (!cur || !validSecret(cur.link) || !validKey(cur.key) || !['A', 'B'].includes(cur.slot) || !(Date.now() - cur.at < 6 * 3600e3)) { localStorage.removeItem('dd.cur'); return; }
+  el.querySelector('#menu .m-top')?.insertAdjacentHTML('afterend', `<div class="m-req"><i class="dot on"></i><span>${t('Match vs {n} in progress', { n: `<b>${esc(cleanName(cur.vs, t('your friend')))}</b>` })}</span><button class="primary" id="rejoin">${t('Rejoin')}</button><button class="ghost icon" id="rejoinx" title="${t('Cancel')}">✕</button></div>`);
+  el.querySelector('#rejoinx').onclick = (e) => { localStorage.removeItem('dd.cur'); e.target.closest('.m-req').remove(); };
+  el.querySelector('#rejoin').onclick = () => {
+    sessionStorage.setItem('dd.key.' + cur.link, cur.key);
+    if (cur.vs) sessionStorage.setItem('dd.vs.' + cur.link, cleanName(cur.vs, ''));
+    if (cur.slot === 'A' && cur.host) {
+      sessionStorage.setItem('dd.host.' + cur.key, JSON.stringify({ cfg: cur.host.cfg, events: cur.host.events, names: cur.host.names }));
+      if (cur.host.ok === 'yes') sessionStorage.setItem('dd.ok.' + cur.key, 'yes');
+    }
+    history.replaceState(null, '', `${baseUrl}#r=${cur.link}&s=${cur.slot}`);
+    onlineGame(cur.key, cur.link, cur.slot);
+  };
+}
 // Online: only the friends who have the app open right now (green dot), refreshed every 30 s.
 // Friend requests waiting for me show as a notice at the top of the menu.
 function playWithFriends(el, perr) {
@@ -871,6 +903,7 @@ function home() {
       ${friendsBox()}
     </div>
   </div></div>`);
+  if (!DEMO) rejoinNotice(el);
   if (!me) el.querySelector('#skip').onclick = (e) => { e.preventDefault(); el.querySelector('#menu').scrollIntoView(); el.querySelector('#name').type !== 'hidden' && el.querySelector('#name').focus({ preventScroll: true }); };
   // Scène 3D chargée à part : si WebGL ou le module échoue, le titre statique reste affiché.
   if (!me) mountIntro(el);
