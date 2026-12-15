@@ -206,8 +206,10 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
     if (k.endsWith('pc')) { faceCall?.close(); faceCall = call; call.answer(localStream || undefined); }
     else { camCalls[k]?.close(); camCalls[k] = call; call.answer(); }
     n.proveMedia(call);
-    call.on('stream', (s) => onVideo?.(kind, s));
-    call.on('close', () => onVideo?.(kind, null));
+    const current = () => (k.endsWith('pc') ? faceCall : camCalls[k]) === call;
+    call.on('stream', (s) => { if (current()) onVideo?.(kind, s); });
+    // A replaced call closing late must not blank the feed of the call that took its place.
+    call.on('close', () => { if (current()) onVideo?.(kind, null); });
   });
 
   // B est l'initiateur vers A ; il relance tant que la connexion n'est pas établie.
