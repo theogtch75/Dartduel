@@ -349,7 +349,7 @@ async function onlineGame(room, link, slot) {
     <section class="stage">
       <div class="vbox board opp focus" id="oppBoardBox"><video id="oppBoard" autoplay playsinline muted></video><span class="vl">${t('Opponent’s board')}</span><span class="vempty">${t('No feed yet')}</span></div>
       <div class="vbox board" id="myBoardBox"><video id="myBoard" autoplay playsinline muted></video><span class="vl">${t('My board')}</span><span class="vempty">${t('Scan the QR with your iPhone')}</span></div>
-      <div class="vbox face opp" id="oppFaceBox"><video id="oppFace" autoplay playsinline></video><span class="vl">${t('Opponent')}</span></div>
+      <div class="vbox face opp" id="oppFaceBox"><video id="oppFace" autoplay playsinline muted></video><audio id="oppVoice" autoplay></audio><span class="vl">${t('Opponent')}</span></div>
       <div class="vbox face"><video id="myFace" autoplay playsinline muted></video><span class="vl">${t('Me')}</span></div>
     </section>
     <aside class="side">
@@ -383,7 +383,6 @@ async function onlineGame(room, link, slot) {
   } catch (e) {
     try { localStream = await navigator.mediaDevices.getUserMedia({ video: true }); } catch { /* pas de webcam : on joue quand même */ }
   }
-  if (DEMO) el.querySelector('#oppFace').muted = true;
   if (localStream) { el.querySelector('#myFace').srcObject = localStream; el.querySelector('#myFace').closest('.vbox').classList.add('live'); }
   const micBtn = el.querySelector('#mic');
   const setMic = (on) => { localStream?.getAudioTracks().forEach((t) => t.enabled = on); micBtn.innerHTML = on ? icon.mic : icon.micOff; micBtn.classList.toggle('off', !on); micBtn.title = on ? t('Mute mic') : t('Unmute mic'); };
@@ -396,14 +395,43 @@ async function onlineGame(room, link, slot) {
   el.querySelector('#nocam').onclick = () => { noCam = true; sessionStorage.setItem('dd.nocam.' + room, '1'); camCard(); };
   if (noCam) camCard();
   const sndBtn = el.querySelector('#snd');
+  const voice = el.querySelector('#oppVoice');
+  // Video tiles are always muted (set as a property too: Safari ignores the attribute on parsed markup),
+  // so the browser lets them autoplay. The opponent's voice plays in its own <audio>.
+  el.querySelectorAll('video').forEach((v) => { v.muted = true; v.defaultMuted = true; v.playsInline = true; });
+  const kick = (m) => {
+    if (!m.srcObject || !m.paused) return;
+    m.play().catch(() => { if (m === voice) sndBtn.hidden = false; });
+  };
+  const kickAll = () => { el.querySelectorAll('video, audio').forEach(kick); };
+  const watchStream = (m, stream) => {
+    // A track can arrive or unmute after the stream is attached: start playback again each time.
+    stream.addEventListener('addtrack', (e) => { kick(m); e.track.addEventListener('unmute', () => kick(m)); });
+    stream.getTracks().forEach((tr) => tr.addEventListener('unmute', () => kick(m)));
+    for (const ev of ['loadedmetadata', 'canplay', 'pause']) m.addEventListener(ev, () => setTimeout(() => kick(m), 50), { once: ev !== 'pause' });
+  };
   const showVideo = (kind, stream) => {
     const v = el.querySelector('#' + kind);
-    v.srcObject = stream;
+    if (v.srcObject !== stream) {
+      v.srcObject = stream;
+      if (stream) watchStream(v, stream);
+    }
+    if (kind === 'oppFace') {
+      const audio = stream?.getAudioTracks().length ? new MediaStream(stream.getAudioTracks()) : null;
+      voice.srcObject = audio;
+      if (audio) watchStream(voice, audio);
+      if (DEMO) voice.muted = true;
+      kick(voice);
+    }
     v.closest('.vbox').classList.toggle('live', !!stream);
     if (kind === 'myBoard') { phoneLive = !!stream; el.querySelector('#setup').hidden = phoneLive || noCam; } // phone connected: no need for its QR any more
-    if (stream) v.play().catch(() => { sndBtn.hidden = false; });
+    if (stream) kick(v);
   };
-  sndBtn.onclick = () => { el.querySelectorAll('video').forEach((v) => v.play().catch(() => {})); sndBtn.hidden = true; };
+  sndBtn.onclick = () => { kickAll(); sndBtn.hidden = true; };
+  // Fallback: any click, tap or key press in the page restarts whatever the browser held back.
+  for (const ev of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(ev, kickAll, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) kickAll(); });
+  const kickTimer = setInterval(() => { if (!el.isConnected) { clearInterval(kickTimer); return; } kickAll(); }, 2000);
 
   // La grande vue montre la cible du joueur qui lance ; l'autre cible passe en vignette.
   const myIndex = isHost ? 0 : 1;
