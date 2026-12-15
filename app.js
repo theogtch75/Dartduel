@@ -410,7 +410,33 @@ async function onlineGame(room, link, slot) {
     stream.getTracks().forEach((tr) => tr.addEventListener('unmute', () => kick(m)));
     for (const ev of ['loadedmetadata', 'canplay', 'pause']) m.addEventListener(ev, () => setTimeout(() => kick(m), 50), { once: ev !== 'pause' });
   };
+  // Opponent's board: their phone's direct feed when it really plays, else the copy relayed by their computer.
+  const oppFeeds = { direct: null, relay: null };
+  let lastFrames = 0, directPlays = false, myBoardStream = null;
+  const pickOppBoard = () => {
+    const s = (directPlays || !oppFeeds.relay) ? oppFeeds.direct || oppFeeds.relay : oppFeeds.relay;
+    setVideo('oppBoard', s);
+  };
   const showVideo = (kind, stream) => {
+    if (kind === 'oppBoard' || kind === 'oppBoardRelay') {
+      oppFeeds[kind === 'oppBoard' ? 'direct' : 'relay'] = stream;
+      if (kind === 'oppBoard' && !stream) directPlays = false;
+      pickOppBoard();
+      return;
+    }
+    if (kind === 'myBoard') { myBoardStream = stream; net?.relayBoard?.(stream); }
+    setVideo(kind, stream);
+  };
+  const checkDirect = async () => {
+    if (!el.isConnected) return;
+    const f = (await net?.directFrames?.()) || 0;
+    directPlays = f > lastFrames;
+    lastFrames = f;
+    pickOppBoard();
+    setTimeout(checkDirect, 2000);
+  };
+  setTimeout(checkDirect, 2000);
+  const setVideo = (kind, stream) => {
     const v = el.querySelector('#' + kind);
     if (v.srcObject !== stream) {
       v.srcObject = stream;
@@ -626,6 +652,7 @@ async function onlineGame(room, link, slot) {
         }
       },
     });
+    if (myBoardStream) net.relayBoard?.(myBoardStream);
     setConn('wait', t('Waiting for opponent'));
     if (!isHost) setTimeout(() => { if (!net.connected) setConn('warn', t('Host not found: check the link and the password')); }, 20000);
   } catch (e) {

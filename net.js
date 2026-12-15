@@ -145,10 +145,10 @@ async function secureNode(secret, myKey, allowed, onStatus) {
     return true;
   };
   // Appel sortant : la vidéo part avec les pistes coupées, rallumées seulement après vérification de la réponse.
-  const secureCall = (target, stream) => {
+  const secureCall = (target, stream, metadata) => {
     const clone = stream.clone();
     clone.getTracks().forEach((t) => { t.enabled = false; });
-    const call = stamp(peer.call(target, clone));
+    const call = stamp(peer.call(target, clone, metadata ? { metadata } : undefined));
     call.__clone = clone;
     proveMedia(call);
     (async () => {
@@ -173,6 +173,9 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
   let faceCall = null;
   const camData = {};
   const camCalls = {};
+  // Board relay: this computer forwards its own phone's video to the other computer over the PC-to-PC link,
+  // used there when the phone can't reach it directly (e.g. phone on 4G behind a strict NAT).
+  let relayOut = null, relayIn = null, relaySrc = null;
 
   const setData = (c) => {
     dataConn = c;
@@ -202,15 +205,37 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
     if (!(await n.acceptCall(call))) { onStatus?.(t('Video call refused: device not authenticated')); call.close(); return; }
     const k = keyOf[call.peer];
     if (approve && k[0] !== slot && !(await approve(k))) { call.close(); return; }
-    const kind = k.endsWith('cam') ? (k[0] === slot ? 'myBoard' : 'oppBoard') : 'oppFace';
-    if (k.endsWith('pc')) { faceCall?.close(); faceCall = call; call.answer(localStream || undefined); }
+    const relay = k.endsWith('pc') && call.metadata?.relay === 1;
+    const kind = relay ? 'oppBoardRelay' : k.endsWith('cam') ? (k[0] === slot ? 'myBoard' : 'oppBoard') : 'oppFace';
+    if (relay) { relayIn?.close(); relayIn = call; call.answer(); }
+    else if (k.endsWith('pc')) { faceCall?.close(); faceCall = call; call.answer(localStream || undefined); }
     else { camCalls[k]?.close(); camCalls[k] = call; call.answer(); }
     n.proveMedia(call);
-    const current = () => (k.endsWith('pc') ? faceCall : camCalls[k]) === call;
+    const current = () => (relay ? relayIn : k.endsWith('pc') ? faceCall : camCalls[k]) === call;
     call.on('stream', (s) => { if (current()) onVideo?.(kind, s); });
     // A replaced call closing late must not blank the feed of the call that took its place.
     call.on('close', () => { if (current()) onVideo?.(kind, null); });
   });
+
+  const relayTick = () => {
+    if (me.destroyed) return;
+    if (!relaySrc) { if (relayOut) { relayOut.close(); relayOut = null; } return; }
+    if (dataConn?.__ok && (stale(relayOut) || relayOut.__stream !== relaySrc)) {
+      relayOut?.close();
+      relayOut = n.secureCall(ids[other + 'pc'], relaySrc, { relay: 1 });
+      relayOut.__stream = relaySrc;
+    }
+  };
+  setInterval(relayTick, 3000);
+
+  // Frames decoded so far on the direct call from the opponent's phone (to tell whether it really plays).
+  const directFrames = async () => {
+    const pc = camCalls[other + 'cam']?.peerConnection;
+    if (!pc || pc.connectionState !== 'connected') return 0;
+    let f = 0;
+    try { (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') f += r.framesDecoded || 0; }); } catch {}
+    return f;
+  };
 
   // B est l'initiateur vers A ; il relance tant que la connexion n'est pas établie.
   if (slot === 'B') {
@@ -232,7 +257,9 @@ export async function startComputer({ secret, slot, localStream, onVideo, onData
   return {
     send: (msg) => { if (dataConn?.open && dataConn.__ok) dataConn.send(msg); },
     get connected() { return !!(dataConn?.open && dataConn.__ok); },
-    kick: () => { dataConn?.close(); dataConn = null; faceCall?.close(); faceCall = null; for (const k of Object.keys(camCalls)) if (k[0] !== slot) { camCalls[k].close(); delete camCalls[k]; } },
+    relayBoard: (s) => { relaySrc = s || null; relayTick(); },
+    directFrames,
+    kick: () => { dataConn?.close(); dataConn = null; faceCall?.close(); faceCall = null; relayOut?.close(); relayOut = null; relayIn?.close(); relayIn = null; for (const k of Object.keys(camCalls)) if (k[0] !== slot) { camCalls[k].close(); delete camCalls[k]; } },
   };
 }
 
