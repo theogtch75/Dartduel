@@ -7,7 +7,7 @@ const FR = {
   // Menu
   'Name': 'Nom', 'Online': 'En ligne', 'Password': 'Mot de passe', '8+ characters': '8 caractères min.',
   'Create game': 'Créer la partie', 'Join': 'Rejoindre', 'Paste the invite link': 'Colle le lien d’invitation',
-  'Local': 'Local', 'New match': 'Nouveau match', 'Resume': 'Reprendre', 'Stats': 'Stats', 'View': 'Voir',
+  'Local': 'Local', 'New match': 'Nouveau match', 'Resume': 'Reprendre', 'Rejoin': 'Revenir', 'Match vs {n} in progress': 'Match contre {n} en cours', 'Stats': 'Stats', 'View': 'Voir',
   'Password: 8 characters minimum.': 'Mot de passe : 8 caractères minimum.', 'Invalid link.': 'Lien invalide.',
   // Setup
   'Home': 'Accueil', 'Player 1': 'Joueur 1', 'Player 2': 'Joueur 2', 'Player 3': 'Joueur 3', 'Players': 'Joueurs', 'Solo': 'Solo', 'Game': 'Jeu', 'First to': 'Premier à',

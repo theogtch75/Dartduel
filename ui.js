@@ -125,7 +125,11 @@ export function gameView(opts) {
       if (cfg.mode === '501') {
         const rem = leg.remaining[p];
         main = rem;
-        sub = `<span>${t('Avg')} <b>${fmt(s.avg, 1)}</b></span><span>${t('Darts')} <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span><span>${t('Last')} <b>${lastTurn ? (lastTurn.bust ? t('Bust') : lastTurn.score) : '–'}</b></span>`;
+        // Average of the current leg (the match average is in the match stats).
+        const mine = leg.turns.filter((x) => x.player === p);
+        const legDarts = mine.reduce((a, x) => a + x.nd, 0);
+        const legAvg = legDarts ? mine.reduce((a, x) => a + x.score, 0) / legDarts * 3 : 0;
+        sub = `<span>${t('Avg')} <b>${fmt(legAvg, 1)}</b></span><span>${t('Darts')} <b>${leg.darts[p] + (active ? leg.turn.length : 0)}</b></span><span>${t('Last')} <b>${lastTurn ? (lastTurn.bust ? t('Bust') : lastTurn.score) : '–'}</b></span>`;
         // Finish shown for every player as soon as it exists, not only on their turn.
         const co = cfg.doubleOut && playing ? checkout(rem, active ? 3 - leg.turn.length : 3) : null;
         extra = `<div class="route">${co ? co.map((d) => `<span>${dartLabel(d)}</span>`).join('') : ''}</div>`;
